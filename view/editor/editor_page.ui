@@ -183,7 +183,7 @@
          <item>
           <widget class="QLabel" name="projectSavedLabel">
            <property name="text">
-            <string>· enregistré il y a 1 min</string>
+            <string>· non enregistré</string>
            </property>
           </widget>
          </item>

@@ -208,6 +208,12 @@ QLabel#projectTitle {
     background: transparent;
 }
 
+QLabel#recentProjectsEmptyLabel {
+    font-size: 13px;
+    color: #5E5A53;
+    padding: 24px 8px;
+}
+
 QLabel#projectMeta {
     font-size: 11px;
     color: #5E5A53;

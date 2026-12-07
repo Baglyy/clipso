@@ -292,3 +292,30 @@ def test_playhead_follows_clock(loaded_page):
     loaded_page.playback_clock = lambda: 1.25
     loaded_page.playback_timer.timeout.emit()
     assert loaded_page.timeline.position == 1.25
+
+
+@pytest.mark.parametrize(
+    ("label", "signal"),
+    [
+        ("Nouveau projet", "new_requested"),
+        ("Ouvrir…", "open_requested"),
+        ("Enregistrer", "save_requested"),
+        ("Enregistrer sous…", "save_as_requested"),
+    ],
+)
+def test_file_menu_project_actions(page, qtbot, label, signal):
+    actions = {action.text(): action for action in page.fileMenuButton.menu().actions()}
+    with qtbot.waitSignal(getattr(page, signal), timeout=1000):
+        actions[label].trigger()
+
+
+def test_save_shortcuts(page):
+    actions = {action.text(): action for action in page.fileMenuButton.menu().actions()}
+    assert actions["Enregistrer"].shortcut().toString() == "Ctrl+S"
+    assert actions["Enregistrer sous…"].shortcut().toString() == "Ctrl+Shift+S"
+
+
+def test_set_save_status(page):
+    assert page.projectSavedLabel.text() == "· non enregistré"
+    page.set_save_status("enregistré à 14:32")
+    assert page.projectSavedLabel.text() == "· enregistré à 14:32"
