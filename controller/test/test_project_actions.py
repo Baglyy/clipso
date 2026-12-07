@@ -4,7 +4,8 @@ import json
 import shutil
 
 import pytest
-from PyQt6.QtWidgets import QFileDialog, QMessageBox
+from PyQt6.QtGui import QImage
+from PyQt6.QtWidgets import QFileDialog, QLabel, QMessageBox
 
 from controller import app_controller
 from controller.test.conftest import import_files
@@ -350,3 +351,48 @@ def test_open_dialog_refused_during_import(controller, media_files, qtbot, messa
     controller.open_project_dialog()
     assert messages[0] == ("information", "Attendez la fin de l'import en cours.")
     qtbot.waitUntil(lambda: controller.import_worker is None, timeout=30_000)
+
+
+def recent_image(window):
+    return window.home_page.recent_items[0][1].findChild(QLabel, "projectThumbnail").pixmap()
+
+
+def test_saving_makes_a_thumbnail(controller, window, media_files, qtbot, save_path):
+    controller.new_project()
+    import_files(controller, qtbot, [media_files["image"]])
+    controller.place_media(0)
+    controller.save()
+    thumbnail = controller.recent.thumbnail(str(controller.project_path))
+    assert thumbnail is not None
+    image = QImage(str(thumbnail))
+    # le logo rouge est au centre de l'image, sur fond noir
+    assert image.pixelColor(image.width() // 2, image.height() // 2).red() > 200
+    assert not recent_image(window).isNull()
+
+    # projet vidé : plus d'image
+    controller.project.tracks[0].clips.clear()
+    controller.save()
+    assert controller.recent.thumbnail(str(controller.project_path)) is None
+    assert recent_image(window).isNull()
+
+
+def test_unreadable_media_saves_without_thumbnail(controller, media_files, qtbot, save_path, monkeypatch):
+    controller.new_project()
+    import_files(controller, qtbot, [media_files["image"]])
+    controller.place_media(0)
+
+    def broken(*args):
+        raise OSError("fichier abîmé")
+
+    monkeypatch.setattr("controller.app_controller.preview_frame", broken)
+    assert controller.save()
+    assert controller.recent.thumbnail(str(controller.project_path)) is None
+
+
+def test_opening_old_project_makes_its_thumbnail(controller, window, media_files, qtbot, tmp_path):
+    path = saved_project(controller, media_files, qtbot, tmp_path / "projet")
+    assert controller.recent.thumbnail(str(path)) is None
+    controller.open_project(str(path))
+    wait_opened(controller, qtbot)
+    assert controller.recent.thumbnail(str(path)) is not None
+    assert not recent_image(window).isNull()

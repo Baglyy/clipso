@@ -94,6 +94,14 @@ def test_thumbnail_deleted_with_project(tmp_path):
     assert projects.thumbnail(str(tmp_path / "a.json")) is None
 
 
+def test_thumbnail_removed_when_project_has_no_image(tmp_path):
+    projects = RecentProjects(tmp_path / "recents.json")
+    projects.save_thumbnail(str(tmp_path / "a.json"), frame((0, 0, 255)))
+    projects.save_thumbnail(str(tmp_path / "a.json"), None)
+    assert projects.thumbnail(str(tmp_path / "a.json")) is None
+    projects.save_thumbnail(str(tmp_path / "a.json"), None)
+
+
 def test_thumbnail_deleted_when_project_falls_off_list(tmp_path):
     projects = RecentProjects(tmp_path / "recents.json")
     oldest = str(tmp_path / "0.json")

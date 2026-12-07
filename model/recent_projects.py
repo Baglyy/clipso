@@ -52,8 +52,12 @@ class RecentProjects:
         thumbnail = self._thumbnail_path(path)
         return thumbnail if thumbnail.exists() else None
 
-    def save_thumbnail(self, path: str, frame: np.ndarray):
+    def save_thumbnail(self, path: str, frame: np.ndarray | None):
+        """frame None : le projet n'a plus d'image (vidé), l'ancienne est supprimée."""
         thumbnail = self._thumbnail_path(path)
+        if frame is None:
+            thumbnail.unlink(missing_ok=True)
+            return
         try:
             thumbnail.parent.mkdir(parents=True, exist_ok=True)
             Image.fromarray(frame).save(thumbnail)

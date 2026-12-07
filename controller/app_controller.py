@@ -180,6 +180,7 @@ class AppController:
         self.project_path = path
         self.saved_data = project_data(self.project)
         self.editor.projectNameLabel.setText(self.project.name)
+        self.save_thumbnail(path)
         self.add_recent(path, datetime.now())
         self.update_save_status()
         return True
@@ -284,6 +285,9 @@ class AppController:
         media = [loaded.get(media_path) for media_path in project_file.media_paths]
         project, removed = build_project(project_file, media)
         self.set_project(project, project_file.path, modified=bool(removed) or relinked)
+        # projet enregistré avant que Clipso garde une miniature
+        if self.recent.thumbnail(str(project_file.path)) is None:
+            self.save_thumbnail(project_file.path)
         self.add_recent(project_file.path, file_date(project_file.path))
         self.window.show_editor()
         if removed:
@@ -304,6 +308,17 @@ class AppController:
         )
         self.refresh_home()
 
+    def save_thumbnail(self, path: Path):
+        """L'image du milieu du montage, comme dans la fenêtre d'export."""
+        frame = None
+        if self.project.duration > 0:
+            try:
+                frame = preview_frame(self.project, self.project.duration / 2)
+            except Exception:
+                # média illisible… : la ligne garde sa couleur, ce n'est pas une raison d'empêcher l'enregistrement
+                frame = None
+        self.recent.save_thumbnail(str(path), frame)
+
     def remove_recent(self, path: str):
         self.recent.remove(path)
         self.refresh_home()
@@ -312,6 +327,7 @@ class AppController:
         now = datetime.now()
         projects = []
         for index, project in enumerate(self.recent.projects):
+            thumbnail = self.recent.thumbnail(project.path)
             projects.append(
                 {
                     "path": project.path,
@@ -319,6 +335,7 @@ class AppController:
                     "meta": f"{project.aspect} · modifié {when(project.saved_date, now)}",
                     "duration": mm_ss(project.duration),
                     "color": MEDIA_COLORS[index % len(MEDIA_COLORS)],
+                    "image": QImage(str(thumbnail)) if thumbnail else None,
                 }
             )
         self.window.home_page.set_recent_projects(projects)
