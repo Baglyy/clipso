@@ -1,3 +1,6 @@
+import numpy as np
+from PIL import Image
+
 from model.recent_projects import MAX_PROJECTS, RecentProject, RecentProjects
 
 
@@ -62,3 +65,47 @@ def test_unwritable_list_does_not_crash(tmp_path):
     projects = RecentProjects(tmp_path / "bloque" / "recents.json")
     projects.add(recent(tmp_path / "a.json"))
     assert len(projects.projects) == 1
+
+
+def frame(color):
+    image = np.zeros((9, 16, 3), dtype=np.uint8)
+    image[:, :] = color
+    return image
+
+
+def test_thumbnail_saved_and_found(tmp_path):
+    projects = RecentProjects(tmp_path / "config" / "recents.json")
+    path = str(tmp_path / "a.json")
+    assert projects.thumbnail(path) is None
+    projects.save_thumbnail(path, frame((255, 0, 0)))
+    thumbnail = projects.thumbnail(path)
+    assert thumbnail.parent == tmp_path / "config" / "miniatures"
+    assert Image.open(thumbnail).getpixel((0, 0)) == (255, 0, 0)
+    # même fichier écrit autrement : même miniature
+    assert projects.thumbnail(str(tmp_path / "x" / ".." / "a.json")) == thumbnail
+    assert projects.thumbnail(str(tmp_path / "b.json")) is None
+
+
+def test_thumbnail_deleted_with_project(tmp_path):
+    projects = RecentProjects(tmp_path / "recents.json")
+    projects.add(recent(tmp_path / "a.json"))
+    projects.save_thumbnail(str(tmp_path / "a.json"), frame((0, 0, 255)))
+    projects.remove(str(tmp_path / "a.json"))
+    assert projects.thumbnail(str(tmp_path / "a.json")) is None
+
+
+def test_thumbnail_deleted_when_project_falls_off_list(tmp_path):
+    projects = RecentProjects(tmp_path / "recents.json")
+    oldest = str(tmp_path / "0.json")
+    projects.add(recent(oldest))
+    projects.save_thumbnail(oldest, frame((0, 255, 0)))
+    for index in range(1, MAX_PROJECTS + 1):
+        projects.add(recent(tmp_path / f"{index}.json"))
+    assert projects.thumbnail(oldest) is None
+
+
+def test_unwritable_thumbnail_does_not_crash(tmp_path):
+    (tmp_path / "miniatures").write_text("un fichier, pas un dossier")
+    projects = RecentProjects(tmp_path / "recents.json")
+    projects.save_thumbnail(str(tmp_path / "a.json"), frame((0, 0, 0)))
+    assert projects.thumbnail(str(tmp_path / "a.json")) is None

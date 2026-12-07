@@ -1,15 +1,20 @@
 """Liste des projets récents, affichée sur la page d'accueil.
 
-On garde quelques infos sur chaque projet (format, durée…) pour ne pas devoir rouvrir tous les fichiers
+On garde quelques infos sur chaque projet (format, durée, miniature…) pour ne pas devoir rouvrir tous les fichiers
 à chaque affichage de l'accueil.
 """
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
+from PIL import Image
+
 MAX_PROJECTS = 20
+THUMBNAILS_FOLDER = "miniatures"
 
 
 @dataclass
@@ -37,13 +42,38 @@ class RecentProjects:
     def add(self, project: RecentProject):
         """Le projet passe en tête de liste."""
         self.projects = [project] + [other for other in self.projects if not _same(other.path, project.path)]
+        for forgotten in self.projects[MAX_PROJECTS:]:
+            self._delete_thumbnail(forgotten.path)
         del self.projects[MAX_PROJECTS:]
         self._save()
+
+    def thumbnail(self, path: str) -> Path | None:
+        """Image du projet, ou None s'il n'en a pas (projet vide, image pas encore calculée)."""
+        thumbnail = self._thumbnail_path(path)
+        return thumbnail if thumbnail.exists() else None
+
+    def save_thumbnail(self, path: str, frame: np.ndarray):
+        thumbnail = self._thumbnail_path(path)
+        try:
+            thumbnail.parent.mkdir(parents=True, exist_ok=True)
+            Image.fromarray(frame).save(thumbnail)
+        except OSError:
+            # pas grave : la ligne garde sa couleur
+            pass
+
+    def _thumbnail_path(self, path: str) -> Path:
+        # un nom tiré du chemin : deux projets « Vacances.json » dans deux dossiers ont chacun leur image
+        name = hashlib.sha1(str(Path(path).resolve()).encode()).hexdigest()
+        return self.file.parent / THUMBNAILS_FOLDER / f"{name}.png"
+
+    def _delete_thumbnail(self, path: str):
+        self._thumbnail_path(path).unlink(missing_ok=True)
 
     def contains(self, path: str) -> bool:
         return any(_same(other.path, path) for other in self.projects)
 
     def remove(self, path: str):
+        self._delete_thumbnail(path)
         self.projects = [other for other in self.projects if not _same(other.path, path)]
         self._save()
 
