@@ -22,6 +22,9 @@ class MediaPanel(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.tiles: list[MediaTile] = []
         self._stretch_row = 0
+        # colonnes de même largeur, quel que soit le contenu des vignettes
+        for column in range(COLUMNS):
+            self.mediaGrid.setColumnStretch(column, 1)
 
         self.importButton.setIcon(icon("plus-bold", WHITE))
         clickable(self.importButton)

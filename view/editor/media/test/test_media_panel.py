@@ -172,3 +172,20 @@ def test_tile_double_click_is_forwarded(panel, sample_media, qtbot):
     with qtbot.waitSignal(panel.media_activated) as blocker:
         panel.tiles[2].activated.emit(2)
     assert blocker.args == [2]
+
+
+def test_long_names_stay_inside_narrow_panel(panel, qtbot):
+    """Un nom de fichier long ne doit pas pousser la deuxième colonne hors du panneau."""
+    long_name = "Vacances à Biarritz - la plage au coucher du soleil.mp4"
+    media = [{"index": i, "name": long_name, "kind": "video", "color": "#3498DB"} for i in range(5)]
+    panel.resize(220, 700)
+    panel.show()
+    panel.set_media(media)
+    qtbot.waitExposed(panel)
+    qtbot.wait(20)  # laisse Qt calculer la mise en page
+    viewport = panel.mediaScroll.viewport().width()
+    assert panel.mediaGridContainer.width() <= viewport
+    for tile in panel.tiles:
+        assert tile.geometry().right() < viewport
+    first, second = panel.tiles[0], panel.tiles[1]
+    assert first.width() == second.width()

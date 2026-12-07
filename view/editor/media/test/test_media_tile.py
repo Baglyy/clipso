@@ -161,3 +161,19 @@ def test_audio_peaks_are_drawn(qtbot, audio_media):
     qtbot.addWidget(thumbnail)
     thumbnail.resize(120, 66)
     thumbnail.grab()
+
+
+def test_long_name_is_shortened_not_widened(qtbot, video_media):
+    video_media["name"] = "Vacances à Biarritz - la plage au coucher du soleil.mp4"
+    tile = MediaTile(video_media)
+    qtbot.addWidget(tile)
+    tile.resize(110, 100)
+    tile.show()
+    label = tile.findChild(QLabel, "mediaName")
+    assert tile.minimumSizeHint().width() < 110
+    assert label.text().startswith("Vacances") and label.text().endswith(".mp4") and "…" in label.text()
+    assert label.full_text == video_media["name"]
+    assert tile.toolTip() == video_media["name"]
+
+    tile.resize(600, 100)
+    assert label.text() == video_media["name"]
