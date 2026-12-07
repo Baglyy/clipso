@@ -11,7 +11,7 @@ from view.theme import CLIP_COLORS, GREEN, INK, KIND_ICONS, MUTED, ROW, WHITE, i
 
 RULER_HEIGHT = 28
 TRACK_GAP = 7
-TRACK_HEIGHTS = {"text": 42, "overlay": 42, "video": 62, "audio": 42}
+TRACK_HEIGHTS = {"effect": 42, "text": 42, "overlay": 42, "video": 62, "audio": 42}
 LEFT_MARGIN = 4
 SIDE_MARGINS = 12
 # intervalles possibles entre deux graduations de la règle, en secondes
@@ -320,7 +320,7 @@ class TimelineView(QWidget):
             painter.drawText(header, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, duration_text)
 
     def _paint_clip_body(self, painter: QPainter, clip: dict, rect: QRectF):
-        """Images (vidéo), forme d'onde (audio) ou texte, selon le type de clip."""
+        """Images (vidéo), forme d'onde (audio), texte ou résumé de l'effet, selon le type de clip."""
         kind = clip["kind"]
         body = QRectF(rect.left() + 4, rect.top() + 21, rect.width() - 8, rect.height() - 25)
         if kind == "video":
@@ -339,6 +339,15 @@ class TimelineView(QWidget):
                 body.adjusted(4, 0, 0, 0),
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                 f"« {clip.get('text', '')} »",
+            )
+        elif kind == "effect":
+            painter.setFont(QFont("Nunito", 8))
+            painter.setPen(QColor(CLIP_COLORS["effect"][2]))
+            summary = painter.fontMetrics().elidedText(
+                clip.get("text", ""), Qt.TextElideMode.ElideRight, int(body.width()) - 4
+            )
+            painter.drawText(
+                body.adjusted(4, 0, 0, 0), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, summary
             )
 
     def _paint_frames(self, painter: QPainter, body: QRectF, color: QColor, thumbnail: QImage | None = None):

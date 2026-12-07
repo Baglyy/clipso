@@ -141,6 +141,28 @@
          </widget>
         </item>
         <item>
+         <widget class="QToolButton" name="addEffectButton">
+          <property name="text">
+           <string>Effet</string>
+          </property>
+          <property name="toolTip">
+           <string>Ajouter un effet au curseur</string>
+          </property>
+          <property name="role" stdset="0">
+           <string>toolText</string>
+          </property>
+          <property name="toolButtonStyle">
+           <enum>Qt::ToolButtonTextBesideIcon</enum>
+          </property>
+          <property name="minimumSize">
+           <size>
+            <width>0</width>
+            <height>34</height>
+           </size>
+          </property>
+         </widget>
+        </item>
+        <item>
          <widget class="QToolButton" name="cutButton">
           <property name="text">
            <string>Couper</string>

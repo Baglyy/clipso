@@ -272,6 +272,37 @@
         </property>
        </widget>
       </item>
+      <item>
+       <widget class="QToolButton" name="effectTabButton">
+        <property name="text">
+         <string>Effet</string>
+        </property>
+        <property name="checkable">
+         <bool>true</bool>
+        </property>
+        <property name="autoExclusive">
+         <bool>true</bool>
+        </property>
+        <property name="sizePolicy">
+         <sizepolicy hsizetype="Expanding" vsizetype="Fixed">
+          <horstretch>1</horstretch>
+          <verstretch>0</verstretch>
+         </sizepolicy>
+        </property>
+        <property name="minimumSize">
+         <size>
+          <width>0</width>
+          <height>50</height>
+         </size>
+        </property>
+        <property name="toolButtonStyle">
+         <enum>Qt::ToolButtonTextUnderIcon</enum>
+        </property>
+        <property name="role" stdset="0">
+         <string>tab</string>
+        </property>
+       </widget>
+      </item>
      </layout>
     </widget>
    </item>
@@ -285,6 +316,7 @@
      <widget class="FiltersPage" name="filtersPage"/>
      <widget class="BlurPage" name="blurPage"/>
      <widget class="AudioPage" name="audioPage"/>
+     <widget class="EffectPage" name="effectPage"/>
      <widget class="QWidget" name="emptyPage" native="true">
       <layout class="QVBoxLayout" name="emptyPageLayout">
        <property name="spacing">
@@ -459,6 +491,12 @@
    <class>AudioPage</class>
    <extends>QWidget</extends>
    <header>view.editor.properties.audio_page</header>
+   <container>1</container>
+  </customwidget>
+  <customwidget>
+   <class>EffectPage</class>
+   <extends>QWidget</extends>
+   <header>view.editor.properties.effect_page</header>
    <container>1</container>
   </customwidget>
  </customwidgets>

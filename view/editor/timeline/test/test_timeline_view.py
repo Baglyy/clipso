@@ -234,6 +234,15 @@ def test_paint_event_does_not_crash(timeline, sample_tracks, qtbot):
     timeline.repaint()
 
 
+def test_paint_effect_track(timeline, qtbot):
+    effect = {"name": "Effet", "kind": "effect", "start": 1.0, "duration": 3.0, "text": "N&B · Fondu au noir"}
+    timeline.set_tracks([{"name": "Effets", "kind": "effect", "clips": [effect]}], 10.0)
+    timeline.show()
+    qtbot.waitExposed(timeline)
+    timeline.select(timeline.tracks[0], effect)
+    timeline.repaint()
+
+
 def drop(timeline, x, y, media_index=1):
     from PyQt6.QtCore import QMimeData, QPointF
     from PyQt6.QtGui import QDropEvent
