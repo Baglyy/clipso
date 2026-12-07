@@ -1,18 +1,20 @@
 """Controller principal : relie la fenêtre (view) au projet (model)."""
 
+import copy
+import time
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import QRectF, QStandardPaths, Qt, QTimer
 from PyQt6.QtGui import QImage
-from PyQt6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
+from PyQt6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QProgressDialog
 
 from controller.audio_player import AudioPlayer
 from controller.workers import EstimateWorker, ExportWorker, ImportWorker, PreviewWorker
 from model.effects import EFFECTS, TIMED_EFFECTS, effect_thumbnail
 from model.export import ExportSettings, image_box, preview_frame
-from model.media import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
+from model.media import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, Media
 from model.project import Project
 from model.project_file import EXTENSION, ProjectFileError, build_project, project_data, read, save
 from model.recent_projects import RecentProject, RecentProjects
@@ -23,8 +25,12 @@ from view.main_window import MainWindow
 
 EXTENSIONS = sorted(VIDEO_EXTENSIONS | AUDIO_EXTENSIONS | IMAGE_EXTENSIONS)
 MEDIA_FILTER = "Médias (" + " ".join("*" + extension for extension in EXTENSIONS) + ")"
+IMAGE_FILTER = "Images (" + " ".join("*" + extension for extension in sorted(IMAGE_EXTENSIONS)) + ")"
 MEDIA_COLORS = ["#5B7898", "#AE7657", "#4E8885", "#6A8A5A", "#76604F", "#C9A27E", "#D9B8C8"]
 PROJECT_FILTER = f"Projets Clipso (*{EXTENSION})"
+HISTORY_SIZE = 50
+FORBIDDEN_NAME_CHARACTERS = '/\\:*?"<>|'
+GESTURE_PAUSE = 1.0  # en secondes : au-delà, un nouveau réglage compte comme une nouvelle modification
 SETTINGS_CLASSES = {"image": ImageSettings, "filters": Filters, "blur": Blur, "audio": AudioSettings, "effect": Effect}
 
 
@@ -39,6 +45,10 @@ class AppController:
         self.open_worker = None
         self.selected_clip = None
         self.selected_view_clip = None
+        # copies du projet avant chaque modification, pour Annuler et Rétablir
+        self.undo_stack = []
+        self.redo_stack = []
+        self.last_setting = None
         # pour retrouver le clip du model à partir du dict affiché dans la timeline
         self.view_clips = {}
         self.import_errors = []
@@ -78,6 +88,11 @@ class AppController:
         self.editor.timeline.clip_moved.connect(self.move_clip)
         self.editor.timeline.clip_trimmed.connect(self.trim_clip)
         self.editor.cut_requested.connect(self.cut_clip)
+        self.editor.undo_requested.connect(self.undo)
+        self.editor.redo_requested.connect(self.redo)
+        self.editor.rename_requested.connect(self.rename_project)
+        self.editor.timelinePanel.add_track_requested.connect(self.add_track)
+        self.editor.propertiesPanel.imagePage.replace_requested.connect(self.replace_image)
         self.editor.delete_requested.connect(self.delete_clip)
         self.editor.timelinePanel.addTextButton.clicked.connect(self.add_text)
         self.editor.mediaPanel.effect_activated.connect(
@@ -144,6 +159,10 @@ class AppController:
         # modified : le projet ouvert n'est déjà plus celui du fichier (clips retirés, média retrouvé ailleurs)
         self.saved_data = {} if modified else project_data(project)
         self.selected_clip = None
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+        self.last_setting = None
+        self.update_history()
         self.editor.timeline.set_position(0)
         self.refresh()
 
@@ -207,6 +226,38 @@ class AppController:
         else:
             text = "enregistré " + when(file_date(self.project_path), datetime.now())
         self.editor.set_save_status(text)
+
+    def rename_project(self):
+        """Le nom du projet est celui de son fichier : un projet enregistré est renommé sur le disque."""
+        name, ok = QInputDialog.getText(self.window, "Renommer le projet", "Nom du projet :", text=self.project.name)
+        name = name.strip()
+        if not ok or not name or name == self.project.name:
+            return
+        if any(character in FORBIDDEN_NAME_CHARACTERS for character in name):
+            QMessageBox.warning(
+                self.window,
+                "Renommer",
+                f"Un nom de projet ne peut pas contenir ces caractères : {FORBIDDEN_NAME_CHARACTERS}",
+            )
+            return
+        old_path = self.project_path
+        if old_path is not None:
+            new_path = old_path.with_name(name + EXTENSION)
+            if new_path.exists():
+                QMessageBox.warning(self.window, "Renommer", f"Un projet « {name} » existe déjà dans ce dossier.")
+                return
+            try:
+                old_path.rename(new_path)
+            except OSError as error:
+                QMessageBox.warning(self.window, "Renommer", f"Impossible de renommer {old_path.name} :\n{error}")
+                return
+            self.project_path = new_path
+        self.project.name = name
+        self.editor.projectNameLabel.setText(name)
+        if old_path is not None:
+            self.recent.remove(str(old_path))
+            self.save_thumbnail(self.project_path)
+            self.add_recent(self.project_path, file_date(self.project_path))
 
     # Ouverture
 
@@ -463,17 +514,21 @@ class AppController:
         self.try_place(index, self.project.tracks[track_index], seconds)
 
     def try_place(self, index, track, start):
+        self.remember()
         try:
             self.project.place(self.project.media[index], track, start)
         except ValueError as error:
+            self.forget_last()
             QMessageBox.warning(self.window, "Timeline", str(error))
             return
         self.refresh()
 
     def add_text(self):
+        self.remember()
         try:
             clip = self.project.add_text(self.editor.timeline.position)
         except ValueError as error:
+            self.forget_last()
             QMessageBox.warning(self.window, "Timeline", str(error))
             return
         self.selected_clip = clip
@@ -483,10 +538,17 @@ class AppController:
         text_edit.selectAll()
 
     def place_effect(self, kind: str, start: float):
+        self.remember()
         self.selected_clip = self.project.add_effect(kind, start)
         self.refresh()
 
+    def add_track(self, kind: str):
+        self.remember()
+        self.project.add_track(kind)
+        self.refresh()
+
     def set_track_hidden(self, index: int, hidden: bool):
+        self.remember()
         self.project.tracks[index].hidden = hidden
         self.update_preview()
 
@@ -499,9 +561,11 @@ class AppController:
         clip = self.view_clips.get(id(view_clip))
         if clip is None:
             return
+        self.remember()
         try:
             self.project.move(clip, self.project.tracks[track_index], start)
         except ValueError as error:
+            self.forget_last()
             QMessageBox.warning(self.window, "Timeline", str(error))
             return
         self.refresh()
@@ -510,12 +574,14 @@ class AppController:
         clip = self.view_clips.get(id(view_clip))
         if clip is None:
             return
+        self.remember()
         try:
             if edge == "start":
                 self.project.trim_start(clip, seconds)
             else:
                 self.project.trim_end(clip, seconds)
         except ValueError as error:
+            self.forget_last()
             QMessageBox.warning(self.window, "Timeline", str(error))
             return
         self.refresh()
@@ -524,9 +590,11 @@ class AppController:
         if self.selected_clip is None:
             QMessageBox.information(self.window, "Timeline", "Sélectionnez d'abord le clip à couper.")
             return
+        self.remember()
         try:
             self.selected_clip = self.project.cut(self.selected_clip, self.editor.timeline.position)
         except ValueError as error:
+            self.forget_last()
             QMessageBox.warning(self.window, "Timeline", str(error))
             return
         self.refresh()
@@ -534,13 +602,75 @@ class AppController:
     def delete_clip(self):
         if self.selected_clip is None:
             return
+        self.remember()
         try:
             self.project.delete(self.selected_clip)
         except ValueError as error:
+            self.forget_last()
             QMessageBox.warning(self.window, "Timeline", str(error))
             return
         self.selected_clip = None
         self.refresh()
+
+    def replace_image(self):
+        """Autre image pour le clip sélectionné : position, taille et filtres sont gardés."""
+        clip = self.selected_clip
+        if clip is None or clip.kind != "image":
+            return
+        path, _ = QFileDialog.getOpenFileName(
+            self.window, "Remplacer l'image", str(clip.media.path.parent), IMAGE_FILTER
+        )
+        if not path:
+            return
+        media = next((media for media in self.project.media if media.path.resolve() == Path(path).resolve()), None)
+        if media is None:
+            try:
+                media = Media.from_file(path)
+            except ValueError as error:
+                QMessageBox.warning(self.window, "Remplacer l'image", str(error))
+                return
+            self.project.add_media(media)
+        self.remember()
+        clip.media = media
+        self.refresh()
+
+    # Annuler / Rétablir
+
+    def remember(self):
+        """À appeler juste avant de modifier le projet."""
+        self.undo_stack.append(snapshot(self.project))
+        del self.undo_stack[:-HISTORY_SIZE]
+        self.redo_stack.clear()
+        self.last_setting = None
+        self.update_history()
+
+    def forget_last(self):
+        # le projet a refusé la modification : rien à annuler
+        self.undo_stack.pop()
+        self.update_history()
+
+    def undo(self):
+        self._travel(self.undo_stack, self.redo_stack)
+
+    def redo(self):
+        self._travel(self.redo_stack, self.undo_stack)
+
+    def _travel(self, source: list, target: list):
+        if not source:
+            return
+        target.append(snapshot(self.project))
+        project = source.pop()
+        # la bibliothèque et le nom ne reviennent pas en arrière : un média importé entre-temps reste là
+        project.media = self.project.media
+        project.name = self.project.name
+        self.project = project
+        self.selected_clip = None
+        self.last_setting = None
+        self.refresh()
+        self.update_history()
+
+    def update_history(self):
+        self.editor.set_history(bool(self.undo_stack), bool(self.redo_stack))
 
     # Propriétés
 
@@ -573,6 +703,12 @@ class AppController:
         clip = self.selected_clip
         if clip is None:
             return
+        # une jauge qu'on fait glisser ou un texte qu'on tape : un seul retour en arrière pour tout le geste
+        gesture = (id(clip), tab)
+        now = time.monotonic()
+        if self.last_setting is None or self.last_setting[0] != gesture or now - self.last_setting[1] > GESTURE_PAUSE:
+            self.remember()
+        self.last_setting = (gesture, now)
         if tab == "text":
             clip.text = values.pop("text")
             clip.text_style = TextStyle(**values)
@@ -740,6 +876,11 @@ def effect_summary(clip) -> str:
         start, end = ("Entrée", "Sortie") if effect.kind == "fade" else ("Montée", "Descente")
         return f"{start} {seconds_text(effect.fade_in)} · {end} {seconds_text(effect.fade_out)}"
     return f"Intensité {percent(effect.intensity)}"
+
+
+def snapshot(project: Project) -> Project:
+    """Copie du projet qui partage les médias : inutile de recopier miniatures et formes d'onde."""
+    return copy.deepcopy(project, {id(media): media for media in project.media})
 
 
 def clip_marks(clip, times: list[float]) -> list[float]:
