@@ -21,6 +21,7 @@ class AudioPlayer(QObject):
         super().__init__(parent)
         self.worker = AudioWorker()
         self.playing = False
+        self.volume = 1.0  # position du curseur, de 0 à 1
         self.muted = False
         self._project = None
         self._changed = False
@@ -50,7 +51,7 @@ class AudioPlayer(QObject):
         self._started_at = time.monotonic()
         self._sink = create_sink()
         if self._sink is not None:
-            self._sink.setVolume(0.0 if self.muted else 1.0)
+            self._apply_volume()
             self._device = self._sink.start()
             self.worker.play(seconds)
             self._timer.start()
@@ -69,12 +70,20 @@ class AudioPlayer(QObject):
 
     def set_muted(self, muted: bool):
         self.muted = muted
-        if self._sink is not None:
-            self._sink.setVolume(0.0 if muted else 1.0)
+        self._apply_volume()
+
+    def set_volume(self, percent: int):
+        self.volume = percent / 100
+        self._apply_volume()
 
     def close(self):
         self.pause()
         self.worker.stop()
+
+    def _apply_volume(self):
+        if self._sink is not None:
+            # l'oreille n'est pas linéaire : sans le carré, le bas du curseur ne changerait presque rien
+            self._sink.setVolume(0.0 if self.muted else self.volume**2)
 
     def _rebuild(self):
         self._changed = False
