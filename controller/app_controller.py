@@ -9,10 +9,11 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from controller.audio_player import AudioPlayer
 from controller.workers import EstimateWorker, ExportWorker, ImportWorker, PreviewWorker
+from model.effects import PRESET_NAMES
 from model.export import ExportSettings, image_box, preview_frame
 from model.media import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from model.project import Project
-from model.settings import AudioSettings, Blur, Filters, ImageSettings, TextStyle
+from model.settings import AudioSettings, Blur, Effect, Filters, ImageSettings, TextStyle
 from view.dialogs.export_dialog import ExportDialog
 from view.format import mm_ss
 from view.main_window import MainWindow
@@ -20,7 +21,7 @@ from view.main_window import MainWindow
 EXTENSIONS = sorted(VIDEO_EXTENSIONS | AUDIO_EXTENSIONS | IMAGE_EXTENSIONS)
 MEDIA_FILTER = "Médias (" + " ".join("*" + extension for extension in EXTENSIONS) + ")"
 MEDIA_COLORS = ["#5B7898", "#AE7657", "#4E8885", "#6A8A5A", "#76604F", "#C9A27E", "#D9B8C8"]
-SETTINGS_CLASSES = {"image": ImageSettings, "filters": Filters, "blur": Blur, "audio": AudioSettings}
+SETTINGS_CLASSES = {"image": ImageSettings, "filters": Filters, "blur": Blur, "audio": AudioSettings, "effect": Effect}
 
 
 class AppController:
@@ -60,7 +61,10 @@ class AppController:
         self.editor.cut_requested.connect(self.cut_clip)
         self.editor.delete_requested.connect(self.delete_clip)
         self.editor.timelinePanel.addTextButton.clicked.connect(self.add_text)
-        self.editor.propertiesPanel.emptyActionButton.clicked.connect(self.add_text)
+        self.editor.timelinePanel.addEffectButton.clicked.connect(self.add_effect)
+        self.editor.propertiesPanel.add_requested.connect(
+            lambda tab: self.add_effect() if tab == "effect" else self.add_text()
+        )
         self.editor.timelinePanel.track_hidden_toggled.connect(self.set_track_hidden)
         self.editor.timelinePanel.track_locked_toggled.connect(self.set_track_locked)
         self.editor.propertiesPanel.settings_changed.connect(self.change_settings)
@@ -126,7 +130,7 @@ class AppController:
                     "name": clip.name,
                     "start": clip.start,
                     "duration": clip.duration,
-                    "text": clip.text,
+                    "text": effect_summary(clip) if clip.effect else clip.text,
                 }
                 if clip.media:
                     view_clip["color"] = MEDIA_COLORS[project.media.index(clip.media) % len(MEDIA_COLORS)]
@@ -221,6 +225,14 @@ class AppController:
         text_edit.setFocus()
         text_edit.selectAll()
 
+    def add_effect(self):
+        try:
+            self.selected_clip = self.project.add_effect(self.editor.timeline.position)
+        except ValueError as error:
+            QMessageBox.warning(self.window, "Timeline", str(error))
+            return
+        self.refresh()
+
     def set_track_hidden(self, index: int, hidden: bool):
         self.project.tracks[index].hidden = hidden
         self.update_preview()
@@ -294,6 +306,7 @@ class AppController:
                 "filters": asdict(clip.filters),
                 "blur": asdict(clip.blur),
                 "audio": asdict(clip.audio),
+                "effect": asdict(clip.effect or Effect()),
             }
         )
         if clip.kind == "image":
@@ -315,6 +328,9 @@ class AppController:
             self.editor.timeline.update()
         else:
             setattr(clip, tab, SETTINGS_CLASSES[tab](**values))
+            if clip.effect:
+                self.selected_view_clip["text"] = effect_summary(clip)
+                self.editor.timeline.update()
         self.update_preview()
 
     # Aperçu
@@ -438,6 +454,25 @@ def to_qimage(frame) -> QImage | None:
     height, width, _ = frame.shape
     # copy() : sinon la QImage dépend du tableau NumPy, qui peut être supprimé
     return QImage(frame.data, width, height, 3 * width, QImage.Format.Format_RGB888).copy()
+
+
+def effect_summary(clip) -> str:
+    """Ce que fait un clip d'effet, affiché dans la timeline."""
+    effect = clip.effect
+    parts = []
+    if clip.filters.preset != "original":
+        parts.append(PRESET_NAMES[clip.filters.preset])
+    elif not clip.filters.is_neutral:
+        parts.append("Couleurs")
+    if clip.blur.intensity:
+        parts.append("Flou")
+    if effect.fade_in or effect.fade_out:
+        parts.append("Fondu au noir")
+    if effect.vignette:
+        parts.append("Vignette")
+    if effect.shake:
+        parts.append("Tremblement")
+    return " · ".join(parts) or "Aucun réglage"
 
 
 def clip_peaks(clip) -> list[float]:
