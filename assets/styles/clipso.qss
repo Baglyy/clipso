@@ -497,6 +497,12 @@ QFrame[role="segmented"] QToolButton {
     padding: 0 6px;
 }
 
+/* 5 filtres dans un panneau étroit */
+QFrame#mediaFilters QToolButton {
+    padding: 0 1px;
+    font-size: 11px;
+}
+
 QFrame[role="segmented"] QToolButton:hover {
     background: #EAE7E1;
 }
@@ -643,6 +649,11 @@ QLabel#presetName {
 }
 
 /* curseurs */
+
+/* assez haut pour que la poignée (18 px avec sa bordure) ne soit pas coupée */
+QSlider:horizontal {
+    min-height: 20px;
+}
 
 QSlider::groove:horizontal {
     height: 4px;
