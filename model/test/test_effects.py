@@ -11,6 +11,7 @@ from model.effects import (
     apply_blur,
     apply_effect,
     apply_filters,
+    blend,
     effect_thumbnail,
     fade_level,
     shake,
@@ -267,3 +268,12 @@ def test_shake_moves_image_over_time(square):
     assert not np.array_equal(first, square)
     assert not np.array_equal(first, shake(square, 100, 0.3))
     assert np.array_equal(first, shake(square, 100, 0.1))
+
+
+def test_blend_formulas():
+    below = np.full((1, 1, 3), 128, np.uint8)
+    top = np.full((1, 1, 3), 64, np.uint8)
+    assert blend(below, top, "multiply")[0, 0, 0] == pytest.approx(128 * 64 / 255, abs=0.5)
+    assert blend(below, top, "screen")[0, 0, 0] == pytest.approx(255 - 127 * 191 / 255, abs=0.5)
+    assert blend(np.zeros_like(below), top, "overlay")[0, 0, 0] == 0
+    assert blend(below, top, "normal")[0, 0, 0] == 64
