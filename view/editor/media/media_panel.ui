@@ -52,7 +52,7 @@
      <item>
       <widget class="QLabel" name="mediaCountLabel">
        <property name="text">
-        <string>10 fichiers</string>
+        <string>0 fichier</string>
        </property>
        <property name="role" stdset="0">
         <string>panelMeta</string>

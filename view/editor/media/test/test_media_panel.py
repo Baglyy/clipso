@@ -3,7 +3,7 @@ from PyQt6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent
 
 # Adapter l'import selon l'arborescence de votre projet
-from view.editor.media.media_panel import COLUMNS, MediaPanel
+from view.editor.media.media_panel import COLUMNS, MediaPanel, count_text
 from view.editor.media.media_tile import MediaTile
 
 # ---------------------------------------------------------------------------
@@ -38,7 +38,8 @@ def panel(qtbot):
 def test_initial_state(panel):
     """Vérifie l'état initial du panneau (liste vide, dictionnaire de filtres)."""
     assert panel.tiles == []
-    assert panel._stretch_row == 0
+    # l'espace vide est sous le message « Aucun média » (ligne 0)
+    assert panel._stretch_row == 1
     # Correction : testAttribute au lieu de attribute
     assert panel.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
 
@@ -87,7 +88,7 @@ def test_set_media_replaces_existing_tiles(panel, sample_media):
 
     assert len(panel.tiles) == 1
     assert panel.tiles[0] not in old_tiles
-    assert panel.mediaCountLabel.text() == "1 fichiers"
+    assert panel.mediaCountLabel.text() == "1 fichier"
 
 
 # ---------------------------------------------------------------------------
@@ -244,3 +245,22 @@ def test_panel_refuses_non_files(panel, qtbot, mime):
 def test_no_drop_during_import(panel):
     panel.set_importing(1, 3)
     assert not drag_enter(panel, mime_with("file:///home/moi/plage.mp4")).isAccepted()
+
+
+@pytest.mark.parametrize(("count", "text"), [(0, "0 fichier"), (1, "1 fichier"), (2, "2 fichiers")])
+def test_count_text(count, text):
+    assert count_text(count) == text
+
+
+def test_empty_messages(panel, sample_media):
+    assert panel.mediaCountLabel.text() == "0 fichier"
+    assert not panel.emptyLabel.isHidden()
+    assert "Aucun média" in panel.emptyLabel.text()
+
+    panel.set_media([sample_media[0]])
+    assert panel.emptyLabel.isHidden()
+    panel.filterAudioButton.setChecked(True)
+    assert not panel.emptyLabel.isHidden()
+    assert panel.emptyLabel.text() == "Aucun son importé."
+    panel.filterVideoButton.setChecked(True)
+    assert panel.emptyLabel.isHidden()

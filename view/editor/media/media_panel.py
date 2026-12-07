@@ -4,13 +4,19 @@ from pathlib import Path
 
 from PyQt6 import uic
 from PyQt6.QtCore import Qt, pyqtSignal
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QLabel, QWidget
 
 from view.editor.media.media_tile import MediaTile
 from view.theme import WHITE, icon
 from view.ui_helpers import clickable
 
 COLUMNS = 2
+EMPTY_TEXTS = {
+    None: "Aucun média pour l'instant.\nImportez des vidéos, des sons ou des images.",
+    "video": "Aucune vidéo importée.",
+    "audio": "Aucun son importé.",
+    "image": "Aucune image importée.",
+}
 
 
 class MediaPanel(QWidget):
@@ -26,6 +32,12 @@ class MediaPanel(QWidget):
         # colonnes de même largeur, quel que soit le contenu des vignettes
         for column in range(COLUMNS):
             self.mediaGrid.setColumnStretch(column, 1)
+        self.emptyLabel = QLabel()
+        self.emptyLabel.setObjectName("mediaEmptyLabel")
+        self.emptyLabel.setProperty("role", "hint")
+        self.emptyLabel.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.emptyLabel.setWordWrap(True)
+        self.mediaGrid.addWidget(self.emptyLabel, 0, 0, 1, COLUMNS, Qt.AlignmentFlag.AlignTop)
 
         self.importButton.setIcon(icon("plus-bold", WHITE))
         clickable(self.importButton)
@@ -41,6 +53,7 @@ class MediaPanel(QWidget):
         for button in self._filters:
             clickable(button)
             button.toggled.connect(self._refresh_grid)
+        self._refresh_grid()
 
     def set_media(self, media: list[dict]):
         for tile in self.tiles:
@@ -49,7 +62,7 @@ class MediaPanel(QWidget):
         self.tiles = [MediaTile(item) for item in media]
         for tile in self.tiles:
             tile.activated.connect(self.media_activated)
-        self.mediaCountLabel.setText(f"{len(media)} fichiers")
+        self.mediaCountLabel.setText(count_text(len(media)))
         self._refresh_grid()
 
     def set_importing(self, done: int, total: int):
@@ -58,7 +71,7 @@ class MediaPanel(QWidget):
         if importing:
             self.mediaCountLabel.setText(f"Import… {done}/{total}")
         else:
-            self.mediaCountLabel.setText(f"{len(self.tiles)} fichiers")
+            self.mediaCountLabel.setText(count_text(len(self.tiles)))
 
     def dragEnterEvent(self, event):
         # pendant un import, le bouton est désactivé : un second import en même temps n'est pas géré
@@ -92,6 +105,8 @@ class MediaPanel(QWidget):
         for index, tile in enumerate(visible):
             grid.addWidget(tile, index // COLUMNS, index % COLUMNS, Qt.AlignmentFlag.AlignTop)
             tile.show()
+        self.emptyLabel.setText(EMPTY_TEXTS[kind])
+        self.emptyLabel.setVisible(not visible)
         # la ligne vide sous les vignettes absorbe l'espace restant
         grid.setRowStretch(self._stretch_row, 0)
         self._stretch_row = len(visible) // COLUMNS + 1
@@ -103,3 +118,8 @@ def _local_files(mime) -> list[str]:
     if not mime.hasUrls():
         return []
     return [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]
+
+
+def count_text(count: int) -> str:
+    # en français, 0 et 1 restent au singulier
+    return f"{count} fichier" if count < 2 else f"{count} fichiers"
