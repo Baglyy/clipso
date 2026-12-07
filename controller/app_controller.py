@@ -70,6 +70,9 @@ class AppController:
         self.editor.playback_started.connect(self.audio_player.play)
         self.editor.playback_stopped.connect(self.audio_player.pause)
         self.editor.previewPanel.volumeButton.toggled.connect(self.audio_player.set_muted)
+        volume_slider = self.editor.previewPanel.volumeSlider
+        volume_slider.valueChanged.connect(self.audio_player.set_volume)
+        self.audio_player.set_volume(volume_slider.value())
 
     def close(self):
         self.editor.pause()

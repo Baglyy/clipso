@@ -45,6 +45,8 @@ class PreviewPanel(QWidget):
         self.volumeButton.toggled.connect(
             lambda muted: self.volumeButton.setIcon(icon("speaker-x" if muted else "speaker-high"))
         )
+        # bouger le curseur remet le son
+        self.volumeSlider.valueChanged.connect(lambda: self.volumeButton.setChecked(False))
 
         self.playButton.clicked.connect(self.toggle_play)
         self.previousFrameButton.clicked.connect(lambda: self.step_requested.emit(-1 / FPS))

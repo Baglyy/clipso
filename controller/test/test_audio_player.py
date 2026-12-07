@@ -93,6 +93,19 @@ def test_mute_is_kept_for_next_playback(player, sinks):
     assert sinks[1].volume == 0.0
 
 
+def test_volume(player, sinks):
+    player.set_volume(50)
+    player.play(0)
+    assert sinks[0].volume == 0.25
+    player.set_volume(100)
+    assert sinks[0].volume == 1.0
+    player.set_muted(True)
+    player.set_volume(80)
+    assert sinks[0].volume == 0.0
+    player.set_muted(False)
+    assert sinks[0].volume == pytest.approx(0.64)
+
+
 def test_lost_device_falls_back_on_computer_clock(player, sinks, qtbot):
     player.play(1.0)
     sinks[0].processed = 500_000
