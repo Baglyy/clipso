@@ -214,3 +214,14 @@ def test_track_state_is_shown(panel, sample_tracks):
     assert panel.headers[0].visibility_button.isChecked()
     assert panel.headers[0].lock_button.isChecked()
     assert not panel.headers[1].visibility_button.isChecked()
+
+
+def test_keyframes_button_toggles_markers(qtbot):
+    from view.editor.timeline.timeline_panel import TimelinePanel
+
+    panel = TimelinePanel()
+    qtbot.addWidget(panel)
+    assert panel.keyframesButton.isChecked()
+    assert panel.timelineView.show_keyframes
+    panel.keyframesButton.click()
+    assert not panel.timelineView.show_keyframes

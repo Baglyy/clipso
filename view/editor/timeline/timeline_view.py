@@ -1,7 +1,7 @@
 """Timeline : règle des temps, pistes, clips et tête de lecture."""
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen
+from PyQt6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen, QPolygonF
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from view.editor.media.media_tile import EFFECT_MIME_TYPE, MEDIA_MIME_TYPE
@@ -23,6 +23,8 @@ MIN_WIDTH_FOR_DURATION = 90
 EDGE_WIDTH = 6
 DRAG_THRESHOLD = 4
 MIN_TRIM = 0.1
+SCENE_MARK_SIZE = 13
+KEYFRAME_TICK = 8
 
 
 class TimelineView(QWidget):
@@ -48,6 +50,7 @@ class TimelineView(QWidget):
         self._dragging_playhead = False
         self._drop_track = None
         self._drag = None
+        self.show_keyframes = True
         self.setAcceptDrops(True)
 
     def set_tracks(self, tracks: list[dict], duration: float):
@@ -113,6 +116,26 @@ class TimelineView(QWidget):
             yield track, QRectF(0, y, self.width(), height)
             y += height + TRACK_GAP
 
+    def set_show_keyframes(self, shown: bool):
+        self.show_keyframes = shown
+        self.update()
+
+    def scene_at(self, pos: QPointF) -> float | None:
+        """Temps du changement de plan (◆) sous la souris, s'il y en a un."""
+        if not self.show_keyframes:
+            return None
+        for track, row in self.track_rects():
+            for clip in track["clips"]:
+                rect = self.clip_rect(clip, row)
+                for mark in clip.get("scenes", []):
+                    if self._scene_mark_rect(rect, mark).adjusted(-3, -3, 3, 3).contains(pos):
+                        return clip["start"] + mark
+        return None
+
+    def _scene_mark_rect(self, clip_rect: QRectF, mark: float) -> QRectF:
+        x = clip_rect.left() + mark * self.pixels_per_second()
+        return QRectF(x - SCENE_MARK_SIZE / 2, clip_rect.top() + 22, SCENE_MARK_SIZE, SCENE_MARK_SIZE)
+
     def clip_rect(self, clip: dict, row: QRectF) -> QRectF:
         left = self.x_for(clip["start"])
         right = self.x_for(clip["start"] + clip["duration"])
@@ -123,6 +146,10 @@ class TimelineView(QWidget):
         if pos.y() < RULER_HEIGHT:
             self._dragging_playhead = True
             self._move_playhead(pos.x())
+            return
+        scene = self.scene_at(pos)
+        if scene is not None:
+            self._move_playhead(self.x_for(scene))
             return
         index, clip, edge = self._clip_under(pos)
         if clip is None:
@@ -142,7 +169,10 @@ class TimelineView(QWidget):
             self._move_drag(pos)
         else:
             _, _, edge = self._clip_under(pos)
-            self.setCursor(Qt.CursorShape.SizeHorCursor if edge else Qt.CursorShape.ArrowCursor)
+            if self.scene_at(pos) is not None:
+                self.setCursor(Qt.CursorShape.PointingHandCursor)
+            else:
+                self.setCursor(Qt.CursorShape.SizeHorCursor if edge else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
         self._dragging_playhead = False
@@ -332,6 +362,8 @@ class TimelineView(QWidget):
         body = QRectF(rect.left() + 4, rect.top() + 21, rect.width() - 8, rect.height() - 25)
         if kind == "video":
             self._paint_frames(painter, body, QColor(clip["color"]), clip.get("thumbnail"))
+            if self.show_keyframes:
+                self._paint_keyframes(painter, clip, rect, body)
         elif kind == "audio":
             bars = max(8, int(body.width() / 5))
             accent = QColor(CLIP_COLORS["audio"][2])
@@ -380,6 +412,36 @@ class TimelineView(QWidget):
         while x < body.right():
             painter.drawLine(QPointF(x, body.top()), QPointF(x, body.bottom()))
             x += 44
+        painter.restore()
+
+    def _paint_keyframes(self, painter: QPainter, clip: dict, rect: QRectF, body: QRectF):
+        """Traits gris : images clés du codec. Losanges verts : changements de plan."""
+        painter.save()
+        painter.setClipRect(body)
+        pps = self.pixels_per_second()
+        # bordé de noir pour rester visible sur n'importe quelle image
+        for color, width in ((QColor(0, 0, 0, 150), 3.5), (QColor(WHITE), 1.5)):
+            painter.setPen(QPen(color, width))
+            for mark in clip.get("keyframes", []):
+                x = rect.left() + mark * pps
+                painter.drawLine(QPointF(x, body.bottom() - KEYFRAME_TICK), QPointF(x, body.bottom()))
+        for mark in clip.get("scenes", []):
+            box = self._scene_mark_rect(rect, mark)
+            center = box.center()
+            painter.setPen(QPen(QColor(GREEN), 2))
+            painter.drawLine(QPointF(center.x(), body.top()), QPointF(center.x(), body.bottom()))
+            half = box.width() / 2
+            diamond = QPolygonF(
+                [
+                    QPointF(center.x(), center.y() - half),
+                    QPointF(center.x() + half, center.y()),
+                    QPointF(center.x(), center.y() + half),
+                    QPointF(center.x() - half, center.y()),
+                ]
+            )
+            painter.setPen(QPen(QColor(INK), 2))
+            painter.setBrush(QColor(GREEN))
+            painter.drawPolygon(diamond)
         painter.restore()
 
     def _paint_playhead(self, painter: QPainter):

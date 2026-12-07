@@ -1,9 +1,11 @@
+from pathlib import Path
+
 import pytest
 from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
-from controller.app_controller import clip_peaks, to_qimage
+from controller.app_controller import clip_marks, clip_peaks, to_qimage
 from controller.test.conftest import import_files
 from model.export import ExportSettings, export
 from model.media import Media
@@ -606,3 +608,20 @@ def test_files_dropped_on_media_panel_are_imported(controller, window, media_fil
     window.editor_page.mediaPanel.files_dropped.emit([str(media_files["image"]), str(media_files["audio"])])
     qtbot.waitUntil(lambda: controller.import_worker is None, timeout=30_000)
     assert [media.name for media in controller.project.media] == ["logo.png", "son.wav"]
+
+
+def test_clip_marks_follow_cut_and_trim():
+    clip = Clip(10, 3, Media(Path("film.mp4"), "video", 8), in_point=2)
+    # gardé : de 2 s à 5 s du fichier
+    assert clip_marks(clip, [1.0, 2.0, 3.5, 4.9, 5.0, 7.0]) == pytest.approx([1.5, 2.9])
+
+
+def test_video_clips_show_keyframes(controller, window, media_files, qtbot):
+    controller.new_project()
+    import_files(controller, qtbot, [media_files["video"]])
+    media = controller.project.media[0]
+    media.scenes = [0.5]
+    controller.place_media(0)
+    view_clip = window.editor_page.timeline.tracks[1]["clips"][0]
+    assert view_clip["scenes"] == [0.5]
+    assert view_clip["keyframes"] == []

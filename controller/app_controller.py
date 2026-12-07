@@ -390,6 +390,8 @@ class AppController:
                     view_clip["color"] = MEDIA_COLORS[project.media.index(clip.media) % len(MEDIA_COLORS)]
                     view_clip["thumbnail"] = thumbnails[id(clip.media)]
                     view_clip["peaks"] = clip_peaks(clip)
+                    view_clip["keyframes"] = clip_marks(clip, clip.media.keyframes)
+                    view_clip["scenes"] = clip_marks(clip, clip.media.scenes)
                 clips.append(view_clip)
                 self.view_clips[id(view_clip)] = clip
                 if clip is self.selected_clip:
@@ -738,6 +740,11 @@ def effect_summary(clip) -> str:
         start, end = ("Entrée", "Sortie") if effect.kind == "fade" else ("Montée", "Descente")
         return f"{start} {seconds_text(effect.fade_in)} · {end} {seconds_text(effect.fade_out)}"
     return f"Intensité {percent(effect.intensity)}"
+
+
+def clip_marks(clip, times: list[float]) -> list[float]:
+    """Temps du fichier ramenés au début du clip, en gardant ceux qui tombent dans la partie gardée."""
+    return [time - clip.in_point for time in times if clip.in_point < time < clip.in_point + clip.duration]
 
 
 def clip_peaks(clip) -> list[float]:

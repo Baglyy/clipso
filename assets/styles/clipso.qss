@@ -707,13 +707,15 @@ QToolButton[role="toolText"]:hover {
     background: #EAE7E1;
 }
 
-QToolButton#magnetButton {
+QToolButton#magnetButton,
+QToolButton#keyframesButton {
     background: #E0DDD6;
     border-radius: 12px;
     padding: 0 14px;
 }
 
-QToolButton#magnetButton:checked {
+QToolButton#magnetButton:checked,
+QToolButton#keyframesButton:checked {
     background: #2B2A28;
     color: #FFFFFF;
 }
