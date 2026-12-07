@@ -55,7 +55,8 @@ class AudioSettings:
 
 @dataclass
 class Effect:
-    fade_in: float = 0.0  # fondu depuis le noir, en secondes
-    fade_out: float = 0.0  # fondu vers le noir
-    vignette: int = 0
-    shake: int = 0
+    kind: str = "mono"  # une des clés de EFFECTS (model/effects.py)
+    intensity: int = 100
+    # seulement pour le fondu au noir, en secondes
+    fade_in: float = 1.0
+    fade_out: float = 1.0

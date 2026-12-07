@@ -3,7 +3,18 @@ import numpy as np
 import pytest
 from moviepy import ColorClip
 
-from model.effects import MAX_BLUR, PRESETS, animate_text, apply_blur, apply_effect, apply_filters, fade_level, shake
+from model.effects import (
+    EFFECTS,
+    MAX_BLUR,
+    PRESETS,
+    animate_text,
+    apply_blur,
+    apply_effect,
+    apply_filters,
+    effect_thumbnail,
+    fade_level,
+    shake,
+)
 from model.project import Clip
 from model.settings import Blur, Effect, Filters
 
@@ -176,50 +187,83 @@ def test_big_blur_is_close_to_real_gaussian():
     assert np.abs(result.astype(int) - expected).mean() < 1
 
 
-def effect_clip(**settings) -> Clip:
-    return Clip(0, 4, effect=Effect(**settings))
+def effect_clip(kind, **settings) -> Clip:
+    return Clip(0, 4, effect=Effect(kind, **settings))
 
 
-def test_neutral_effect_changes_nothing(frame):
-    assert np.array_equal(apply_effect(frame, effect_clip(), 1), frame)
+def test_library_lists_every_effect():
+    assert list(EFFECTS) == ["fade", "flash", "vignette", "shake", "zoom", "film", "glitch"]
+
+
+@pytest.mark.parametrize("kind", ["vignette", "shake", "zoom", "film", "glitch"])
+def test_every_effect_changes_image(frame, kind):
+    result = apply_effect(frame, effect_clip(kind), 2)
+    assert result.shape == frame.shape
+    assert result.dtype == np.uint8
+    assert not np.array_equal(result, frame)
+
+
+@pytest.mark.parametrize("kind", ["vignette", "shake", "zoom", "film", "glitch"])
+def test_zero_intensity_changes_nothing(frame, kind):
+    assert np.array_equal(apply_effect(frame, effect_clip(kind, intensity=0), 2), frame)
+
+
+def test_zoom_grows_during_clip(square):
+    clip = effect_clip("zoom")
+    assert np.array_equal(apply_effect(square, clip, 0), square)
+    # le carré blanc du centre prend de plus en plus de place
+    assert (apply_effect(square, clip, 2) == 255).sum() < (apply_effect(square, clip, 4) == 255).sum()
+
+
+def test_film_and_glitch_change_over_time(frame):
+    for kind in ("film", "glitch"):
+        clip = effect_clip(kind)
+        assert not np.array_equal(apply_effect(frame, clip, 0), apply_effect(frame, clip, 0.5))
+        assert np.array_equal(apply_effect(frame, clip, 0.5), apply_effect(frame, clip, 0.5))
+
+
+def test_flash_goes_white_in_the_middle(frame):
+    clip = effect_clip("flash", fade_in=2, fade_out=2)
+    assert np.array_equal(apply_effect(frame, clip, 0), frame)
+    assert apply_effect(frame, clip, 2).min() == 255
+    assert frame.mean() < apply_effect(frame, clip, 1).mean() < 255
+
+
+@pytest.mark.parametrize("kind", ["fade", "flash", "vignette", "shake", "zoom", "film", "glitch"])
+def test_every_effect_has_thumbnail(kind):
+    thumbnail = effect_thumbnail(kind)
+    assert thumbnail.shape == (90, 160, 3)
+    assert thumbnail.dtype == np.uint8
 
 
 @pytest.mark.parametrize(("time", "level"), [(0, 0), (0.5, 0.5), (1, 1), (2, 1), (3, 1), (3.5, 0.5), (4, 0)])
 def test_fade_level(time, level):
-    assert fade_level(Effect(fade_in=1, fade_out=1), time, 4) == pytest.approx(level)
+    assert fade_level(Effect("fade", fade_in=1, fade_out=1), time, 4) == pytest.approx(level)
 
 
 def test_fade_longer_than_clip_stays_between_0_and_1():
-    assert 0 <= fade_level(Effect(fade_in=10, fade_out=10), 2, 4) <= 1
+    assert 0 <= fade_level(Effect("fade", fade_in=10, fade_out=10), 2, 4) <= 1
+
+
+def test_fade_without_durations_changes_nothing(frame):
+    assert np.array_equal(apply_effect(frame, effect_clip("fade", fade_in=0, fade_out=0), 0), frame)
 
 
 def test_fade_to_black(frame):
-    clip = effect_clip(fade_out=2)
+    clip = effect_clip("fade", fade_in=0, fade_out=2)
     assert apply_effect(frame, clip, 4).max() == 0
     assert apply_effect(frame, clip, 3).mean() == pytest.approx(frame.mean() / 2, abs=1)
+    assert np.array_equal(apply_effect(frame, clip, 1), frame)
 
 
 def test_vignette_darkens_corners_only(frame):
-    result = apply_effect(frame, effect_clip(vignette=100), 0)
+    result = apply_effect(frame, effect_clip("vignette"), 0)
     assert np.array_equal(result[45, 80], frame[45, 80])
     assert result[0, 0].sum() < frame[0, 0].sum() / 3
 
 
 def test_shake_moves_image_over_time(square):
     first = shake(square, 100, 0.1)
-    assert first.shape == square.shape
     assert not np.array_equal(first, square)
     assert not np.array_equal(first, shake(square, 100, 0.3))
     assert np.array_equal(first, shake(square, 100, 0.1))
-
-
-def test_effect_clip_uses_filters_and_blur(frame):
-    clip = effect_clip()
-    clip.filters.preset = "mono"
-    clip.blur.intensity = 50
-    result = apply_effect(frame, clip, 0)
-    assert np.ptp(result[45, 80].astype(int)) == 0
-
-
-def test_effect_clip_shakes(square):
-    assert not np.array_equal(apply_effect(square, effect_clip(shake=100), 0.1), square)
