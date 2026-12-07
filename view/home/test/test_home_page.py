@@ -85,6 +85,47 @@ def test_add_recent_project_keeps_spacer_last(page):
     first = page.add_recent_project("Vacances", "Modifié hier", "02:15", "#468A57")
     second = page.add_recent_project("Anniversaire", "Modifié il y a 3 jours", "00:58", "#9A5C7A")
 
-    assert layout.indexOf(first) == 0
-    assert layout.indexOf(second) == 1
+    # le message « Aucun projet récent » reste au-dessus des lignes
+    assert layout.indexOf(page.recentEmptyLabel) == 0
+    assert layout.indexOf(second) == layout.indexOf(first) + 1
     assert layout.itemAt(layout.count() - 1).spacerItem() is not None
+
+
+def recent(title, path):
+    return {"path": path, "title": title, "meta": "16:9 · modifié hier", "duration": "00:12", "color": "#468A57"}
+
+
+def test_recent_projects_empty_state(page):
+    assert page.recentEmptyLabel.isVisibleTo(page)
+    assert "Aucun projet récent" in page.recentEmptyLabel.text()
+
+
+def test_set_recent_projects_replaces_list(page, qtbot):
+    page.set_recent_projects([recent("Vacances", "/a.json"), recent("Mariage", "/b.json")])
+    page.set_recent_projects([recent("Anniversaire", "/c.json")])
+    qtbot.wait(0)  # laisse Qt supprimer les anciennes lignes
+    titles = [item.findChild(QLabel, "projectTitle").text() for _, item in page.recent_items]
+    assert titles == ["Anniversaire"]
+    assert not page.recentEmptyLabel.isVisibleTo(page)
+
+
+def test_recent_project_signals(page, qtbot):
+    page.set_recent_projects([recent("Vacances", "/a.json")])
+    item = page.recent_items[0][1]
+    with qtbot.waitSignal(page.recent_opened) as opened:
+        qtbot.mouseClick(item, Qt.MouseButton.LeftButton)
+    assert opened.args == ["/a.json"]
+    with qtbot.waitSignal(page.recent_removed) as removed:
+        item.more_menu.actions()[0].trigger()
+    assert removed.args == ["/a.json"]
+
+
+def test_search_filters_recent_projects(page):
+    page.set_recent_projects([recent("Vacances à Biarritz", "/a.json"), recent("Mariage", "/b.json")])
+    page.searchProjectEdit.setText("BIARR")
+    assert [item.isVisibleTo(page) for _, item in page.recent_items] == [True, False]
+    page.searchProjectEdit.setText("zzz")
+    assert page.recentEmptyLabel.isVisibleTo(page)
+    assert "zzz" in page.recentEmptyLabel.text()
+    page.searchProjectEdit.clear()
+    assert all(item.isVisibleTo(page) for _, item in page.recent_items)
