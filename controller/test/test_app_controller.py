@@ -1,10 +1,10 @@
 import pytest
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from controller.app_controller import AppController, clip_peaks, to_qimage
-from model.export import ExportSettings
+from model.export import ExportSettings, export
 from model.media import Media
 from model.project import Clip
 from view.dialogs.export_dialog import ExportDialog
@@ -391,3 +391,145 @@ def test_selection_box_only_for_visible_image(controller, window, media_files, q
     # un clip image dure 5 s
     editor.seek(10)
     assert view._selection is None
+
+
+@pytest.fixture
+def two_videos(controller, media_files, qtbot):
+    controller.new_project()
+    import_files(controller, qtbot, [media_files["video"]])
+    controller.place_media(0)
+    controller.place_media(0)
+    return controller.project.tracks[1]
+
+
+def select(window, track_index, clip_index):
+    editor = window.editor_page
+    editor.select_clip(editor.timeline.tracks[track_index]["clips"][clip_index])
+
+
+def test_new_project_has_no_selection(controller, window):
+    controller.new_project()
+    assert window.editor_page.propertiesPanel.selectionNameLabel.text() == "Aucun clip sélectionné"
+
+
+def test_delete_clip(controller, window, two_videos):
+    first, second = two_videos.clips
+    select(window, 1, 0)
+    window.editor_page.timelinePanel.deleteButton.click()
+    assert two_videos.clips == [second]
+    assert view_clips(window)["video"] == ["clip.mp4"]
+    assert controller.selected_clip is None
+    assert window.editor_page.timeline.selected is None
+
+
+def test_delete_without_selection(controller, window, two_videos):
+    window.editor_page.delete_requested.emit()
+    assert len(two_videos.clips) == 2
+
+
+def test_delete_last_clip_empties_project(controller, window, media_files, qtbot):
+    controller.new_project()
+    import_files(controller, qtbot, [media_files["image"]])
+    controller.place_media(0)
+    view = window.editor_page.previewPanel.videoView
+    qtbot.waitUntil(lambda: preview_pixel(window, 320, 180).red() > 200, timeout=30_000)
+    select(window, 0, 0)
+    controller.delete_clip()
+    qtbot.waitUntil(lambda: view._image is None, timeout=30_000)
+    assert controller.project.duration == 0
+    assert window.editor_page.timeline.position == 0
+
+
+def test_cut_clip_at_playhead(controller, window, two_videos):
+    select(window, 1, 0)
+    window.editor_page.seek(0.4)
+    window.editor_page.timelinePanel.cutButton.click()
+    assert len(two_videos.clips) == 3
+    right = two_videos.clips[2]
+    assert right.start == pytest.approx(0.4)
+    assert controller.selected_clip is right
+    assert window.editor_page.timeline.position == pytest.approx(0.4)
+
+
+def test_cut_without_selection(controller, window, two_videos, messages):
+    window.editor_page.cut_requested.emit()
+    assert "Sélectionnez" in messages[0][1]
+
+
+def test_cut_away_from_playhead(controller, window, two_videos, messages):
+    select(window, 1, 0)
+    window.editor_page.seek(1.5)
+    window.editor_page.cut_requested.emit()
+    assert "tête de lecture" in messages[0][1]
+    assert len(two_videos.clips) == 2
+
+
+def test_move_clip(controller, window, two_videos):
+    second = two_videos.clips[1]
+    timeline = window.editor_page.timeline
+    timeline.clip_moved.emit(timeline.tracks[1]["clips"][1], 0, 3.0)
+    assert controller.project.tracks[0].clips == [second]
+    assert second.start == 3
+    assert view_clips(window)["overlay"] == ["clip.mp4"]
+
+
+def test_move_clip_to_wrong_track(controller, window, two_videos, messages):
+    timeline = window.editor_page.timeline
+    timeline.clip_moved.emit(timeline.tracks[1]["clips"][1], 2, 3.0)
+    assert "Audio 1" in messages[0][1]
+    assert len(two_videos.clips) == 2
+
+
+def test_old_view_clip_is_ignored(controller, window, two_videos):
+    timeline = window.editor_page.timeline
+    old = timeline.tracks[1]["clips"][1]
+    controller.refresh()
+    timeline.clip_moved.emit(old, 1, 8.0)
+    timeline.clip_trimmed.emit(old, "end", 1.2)
+    assert (two_videos.clips[1].start, two_videos.clips[1].duration) == (1, 1)
+
+
+def test_trim_clip(controller, window, two_videos):
+    timeline = window.editor_page.timeline
+    timeline.clip_trimmed.emit(timeline.tracks[1]["clips"][1], "end", 1.6)
+    timeline.clip_trimmed.emit(timeline.tracks[1]["clips"][1], "start", 1.2)
+    clip = two_videos.clips[1]
+    assert (clip.start, clip.duration, clip.in_point) == pytest.approx((1.2, 0.4, 0.2))
+    assert timeline.tracks[1]["clips"][1]["duration"] == pytest.approx(0.4)
+
+
+def test_drag_with_mouse_moves_model_clip(controller, window, two_videos, qtbot):
+    timeline = window.editor_page.timeline
+    timeline.resize(800, 300)
+    track, row = list(timeline.track_rects())[1]
+    center = timeline.clip_rect(track["clips"][1], row).center().toPoint()
+    target = center + QPoint(round(timeline.pixels_per_second()), 0)
+    qtbot.mousePress(timeline, Qt.MouseButton.LeftButton, pos=center)
+    qtbot.mouseMove(timeline, pos=target)
+    qtbot.mouseRelease(timeline, Qt.MouseButton.LeftButton, pos=target)
+    assert two_videos.clips[1].start == pytest.approx(2, abs=0.05)
+    assert controller.selected_clip is two_videos.clips[1]
+    assert controller.project.duration == pytest.approx(3, abs=0.05)
+
+
+def test_lock_stops_dragging(controller, window, two_videos):
+    window.editor_page.timelinePanel.headers[1].lock_button.click()
+    assert window.editor_page.timeline.tracks[1]["locked"]
+
+
+def test_delete_key_in_text_edit_keeps_clip(controller, window, qtbot):
+    controller.new_project()
+    with qtbot.waitExposed(window):
+        window.show()
+    controller.add_text()
+    page = window.editor_page.propertiesPanel.textPage
+    qtbot.keyClick(page.textContentEdit, Qt.Key.Key_Delete)
+    qtbot.keyClicks(page.textContentEdit, "c")
+    assert controller.project.tracks[0].clips[0].text == "c"
+
+
+def test_edited_project_is_exported(controller, two_videos, tmp_path):
+    controller.project.cut(two_videos.clips[0], 0.5)
+    controller.project.trim_start(two_videos.clips[1], 1.3)
+    path = export(controller.project, ExportSettings(tmp_path, "film", resolution=90, fps=10), logger=None)
+    assert Media.from_file(path).duration == pytest.approx(2, abs=0.2)
