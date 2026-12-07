@@ -1,5 +1,6 @@
 """Projet de montage : ses médias et ses pistes de clips."""
 
+import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,8 +10,14 @@ from model.settings import AudioSettings, Blur, Filters, ImageSettings, TextStyl
 ASPECTS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
 IMAGE_DURATION = 5.0
 TEXT_DURATION = 5.0
+MIN_DURATION = 0.1
 # pistes acceptées pour chaque type de média, la première est celle par défaut
-TRACKS_FOR_MEDIA = {"video": ("video", "overlay"), "image": ("overlay", "video"), "audio": ("audio",)}
+TRACKS_FOR_MEDIA = {
+    "video": ("video", "overlay"),
+    "image": ("overlay", "video"),
+    "audio": ("audio",),
+    "text": ("text",),
+}
 
 
 @dataclass
@@ -37,6 +44,10 @@ class Clip:
     @property
     def end(self) -> float:
         return self.start + self.duration
+
+    @property
+    def has_source_time(self) -> bool:
+        return self.kind in ("video", "audio")
 
 
 @dataclass
@@ -108,6 +119,82 @@ class Project:
         clip = Clip(track.free_start(start, duration), duration, media)
         track.clips.append(clip)
         return clip
+
+    def track_of(self, clip: Clip) -> Track:
+        for track in self.tracks:
+            for other in track.clips:
+                if other is clip:
+                    return track
+        raise ValueError("Ce clip n'est pas dans le projet.")
+
+    def delete(self, clip: Clip):
+        track = self.unlocked_track_of(clip)
+        track.clips = [other for other in track.clips if other is not clip]
+
+    def cut(self, clip: Clip, time: float) -> Clip:
+        track = self.unlocked_track_of(clip)
+        if time - clip.start < MIN_DURATION or clip.end - time < MIN_DURATION:
+            raise ValueError("Placez la tête de lecture sur le clip à couper.")
+        right = Clip(
+            time,
+            clip.end - time,
+            clip.media,
+            clip.in_point + time - clip.start,
+            clip.text,
+            copy.copy(clip.text_style),
+            copy.copy(clip.image),
+            copy.copy(clip.filters),
+            copy.copy(clip.blur),
+            copy.copy(clip.audio),
+        )
+        right.audio.fade_in = 0.0
+        right.text_style.animation = "none"
+        clip.audio.fade_out = 0.0
+        clip.duration = time - clip.start
+        track.clips.append(right)
+        return right
+
+    def move(self, clip: Clip, track: Track, start: float):
+        old_track = self.unlocked_track_of(clip)
+        if track is not old_track:
+            if track.kind not in TRACKS_FOR_MEDIA[clip.kind]:
+                raise ValueError(f"{clip.name} ne peut pas aller sur la piste {track.name}.")
+            if track.locked:
+                raise ValueError(f"La piste {track.name} est verrouillée.")
+        old_track.clips = [other for other in old_track.clips if other is not clip]
+        clip.start = track.free_start(max(0.0, start), clip.duration)
+        track.clips.append(clip)
+
+    def trim_start(self, clip: Clip, time: float):
+        track = self.unlocked_track_of(clip)
+        earliest = 0.0
+        for other in track.clips:
+            if other.start < clip.start:
+                earliest = max(earliest, other.end)
+        if clip.has_source_time:
+            earliest = max(earliest, clip.start - clip.in_point)
+        start = max(min(time, clip.end - MIN_DURATION), earliest)
+        end = clip.end
+        if clip.has_source_time:
+            clip.in_point = max(0.0, clip.in_point + start - clip.start)
+        clip.start = start
+        clip.duration = end - start
+
+    def trim_end(self, clip: Clip, time: float):
+        track = self.unlocked_track_of(clip)
+        end = max(time, clip.start + MIN_DURATION)
+        for other in track.clips:
+            if other.start > clip.start:
+                end = min(end, other.start)
+        if clip.has_source_time:
+            end = min(end, clip.start + clip.media.duration - clip.in_point)
+        clip.duration = end - clip.start
+
+    def unlocked_track_of(self, clip: Clip) -> Track:
+        track = self.track_of(clip)
+        if track.locked:
+            raise ValueError(f"La piste {track.name} est verrouillée.")
+        return track
 
     def add_text(self, start: float, text: str = "Votre texte") -> Clip:
         track = next((track for track in self.tracks if track.kind == "text"), None)

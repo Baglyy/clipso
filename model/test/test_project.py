@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from model.media import Media
-from model.project import IMAGE_DURATION, Clip, Project
+from model.project import IMAGE_DURATION, MIN_DURATION, Clip, Project
 
 
 def media(kind: str, duration: float = 0.0, name: str = "fichier") -> Media:
@@ -134,3 +134,218 @@ def test_media_cannot_go_on_text_track():
     project.add_text(0)
     with pytest.raises(ValueError, match="Texte"):
         project.place(media("image"), project.tracks[0])
+
+
+@pytest.fixture
+def edited():
+    project = Project()
+    project.place(media("video", 4))
+    project.place(media("video", 6))
+    return project
+
+
+def test_track_of(edited):
+    assert edited.track_of(edited.tracks[1].clips[1]) is edited.tracks[1]
+
+
+def test_delete_leaves_a_hole(edited):
+    first, second = edited.tracks[1].clips
+    edited.delete(first)
+    assert edited.tracks[1].clips == [second]
+    assert second.start == 4
+
+
+def test_delete_only_removes_this_clip():
+    project = Project()
+    project.tracks[0].clips = [Clip(0, 1, text="a"), Clip(0, 1, text="a")]
+    first, second = project.tracks[0].clips
+    project.delete(second)
+    assert len(project.tracks[0].clips) == 1
+    assert project.tracks[0].clips[0] is first
+
+
+def test_cut_video(edited):
+    video = edited.tracks[1].clips[1]
+    video.in_point = 1
+    right = edited.cut(video, 6.5)
+    assert (video.start, video.duration, video.in_point) == (4, 2.5, 1)
+    assert (right.start, right.duration, right.in_point) == (6.5, 3.5, 3.5)
+    assert right.media is video.media
+    assert edited.tracks[1].clips[2] is right
+
+
+def test_cut_copies_settings(edited):
+    video = edited.tracks[1].clips[0]
+    video.filters.brightness = 20
+    right = edited.cut(video, 2)
+    right.filters.brightness = 50
+    assert video.filters.brightness == 20
+
+
+def test_cut_keeps_fades_at_the_ends(edited):
+    video = edited.tracks[1].clips[0]
+    video.audio.fade_in, video.audio.fade_out = 0.5, 0.8
+    right = edited.cut(video, 2)
+    assert (video.audio.fade_in, video.audio.fade_out) == (0.5, 0)
+    assert (right.audio.fade_in, right.audio.fade_out) == (0, 0.8)
+
+
+def test_cut_text_is_not_animated_twice():
+    project = Project()
+    text = project.add_text(0)
+    right = project.cut(text, 2)
+    assert right.text == text.text
+    assert text.text_style.animation == "fade"
+    assert right.text_style.animation == "none"
+
+
+@pytest.mark.parametrize("time", [0, 4, 9, 0.05, 3.95])
+def test_cut_outside_clip(edited, time):
+    with pytest.raises(ValueError, match="tête de lecture"):
+        edited.cut(edited.tracks[1].clips[0], time)
+    assert len(edited.tracks[1].clips) == 2
+
+
+def test_move_on_same_track(edited):
+    video = edited.tracks[1].clips[1]
+    edited.move(video, edited.tracks[1], 20)
+    assert video.start == 20
+    assert len(edited.tracks[1].clips) == 2
+
+
+def test_move_can_overlap_its_old_place(edited):
+    video = edited.tracks[1].clips[1]
+    edited.move(video, edited.tracks[1], 5)
+    assert video.start == 5
+
+
+def test_move_is_shifted_when_taken(edited):
+    first, second = edited.tracks[1].clips
+    edited.move(second, edited.tracks[1], 1)
+    assert second.start == 4
+    edited.move(first, edited.tracks[1], 2)
+    assert first.start == 10
+
+
+def test_move_never_before_zero(edited):
+    first = edited.tracks[1].clips[0]
+    edited.move(first, edited.tracks[1], -3)
+    assert first.start == 0
+
+
+def test_move_to_other_track(edited):
+    video = edited.tracks[1].clips[1]
+    edited.move(video, edited.tracks[0], 0)
+    assert edited.tracks[0].clips == [video]
+    assert video.start == 0
+    assert len(edited.tracks[1].clips) == 1
+
+
+def test_move_to_wrong_track(edited):
+    video = edited.tracks[1].clips[1]
+    with pytest.raises(ValueError, match="Audio 1"):
+        edited.move(video, edited.tracks[2], 0)
+    assert edited.tracks[1].clips[1] is video
+    assert video.start == 4
+
+
+def test_move_text():
+    project = Project()
+    text = project.add_text(0)
+    project.move(text, project.tracks[0], 8)
+    assert text.start == 8
+    with pytest.raises(ValueError, match="Vidéo 2"):
+        project.move(text, project.tracks[1], 0)
+
+
+def test_trim_start(edited):
+    video = edited.tracks[1].clips[1]
+    edited.trim_start(video, 6)
+    assert (video.start, video.duration, video.in_point) == (6, 4, 2)
+
+
+def test_trim_start_can_be_undone(edited):
+    video = edited.tracks[1].clips[1]
+    edited.trim_start(video, 6)
+    edited.trim_start(video, 0)
+    assert (video.start, video.duration, video.in_point) == (4, 6, 0)
+
+
+def test_trim_end(edited):
+    video = edited.tracks[1].clips[1]
+    edited.trim_end(video, 7)
+    assert (video.start, video.duration, video.in_point) == (4, 3, 0)
+
+
+def test_trim_end_stops_at_end_of_media(edited):
+    video = edited.tracks[1].clips[1]
+    video.in_point, video.duration = 2, 1
+    edited.trim_end(video, 50)
+    assert video.duration == 4
+
+
+def test_trim_stops_at_neighbours(edited):
+    first, second = edited.tracks[1].clips
+    second.in_point = 3
+    edited.trim_start(second, 1)
+    assert second.start == 4
+    first.duration = 2
+    first.media.duration = 10
+    edited.trim_end(first, 9)
+    assert first.end == 4
+
+
+def test_trim_keeps_minimum_duration(edited):
+    video = edited.tracks[1].clips[0]
+    edited.trim_end(video, -5)
+    assert video.duration == pytest.approx(MIN_DURATION)
+    edited.trim_start(video, 8)
+    assert video.duration == pytest.approx(MIN_DURATION)
+    assert video.start == 0
+
+
+def test_trim_image_can_be_longer():
+    project = Project()
+    logo = project.place(media("image"), start=3)
+    project.trim_end(logo, 30)
+    assert logo.end == 30
+    project.trim_start(logo, -2)
+    assert (logo.start, logo.end, logo.in_point) == (0, 30, 0)
+
+
+def test_locked_clip_cannot_be_edited(edited):
+    track = edited.tracks[1]
+    video = track.clips[0]
+    track.locked = True
+    with pytest.raises(ValueError, match="verrouillée"):
+        edited.delete(video)
+    with pytest.raises(ValueError, match="verrouillée"):
+        edited.cut(video, 2)
+    with pytest.raises(ValueError, match="verrouillée"):
+        edited.move(video, edited.tracks[0], 2)
+    with pytest.raises(ValueError, match="verrouillée"):
+        edited.trim_start(video, 2)
+    with pytest.raises(ValueError, match="verrouillée"):
+        edited.trim_end(video, 2)
+    assert (video.start, video.duration) == (0, 4)
+
+
+def test_move_to_locked_track(edited):
+    edited.tracks[0].locked = True
+    with pytest.raises(ValueError, match="Vidéo 2 est verrouillée"):
+        edited.move(edited.tracks[1].clips[0], edited.tracks[0], 2)
+
+
+def test_cut_piece_fits_back_in_its_place():
+    project = Project()
+    track = project.tracks[1]
+    left = project.place(media("video", 3.1), track, 0.3)
+    middle = project.cut(left, 1.1)
+    right = project.cut(middle, 1.7)
+    project.move(middle, track, 50)
+    project.move(middle, track, 0.9)
+    assert middle.start == pytest.approx(1.1)
+    project.trim_end(left, 100)
+    project.trim_start(right, 0)
+    assert left.end == pytest.approx(1.1)
+    assert right.start == pytest.approx(1.7)
