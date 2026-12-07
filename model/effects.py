@@ -1,5 +1,7 @@
 """Effets appliqués à chaque image (tableau NumPy RGB) à l'export."""
 
+from functools import lru_cache
+
 import cv2
 import numpy as np
 from moviepy import vfx
@@ -14,12 +16,22 @@ PRESETS = {
     "vintage": Filters(brightness=8, contrast=-20, saturation=-40, temperature=35),
     "pastel": Filters(brightness=20, contrast=-25, saturation=-30),
 }
+PRESET_NAMES = {
+    "original": "Original",
+    "warm": "Chaud",
+    "cool": "Froid",
+    "mono": "N&B",
+    "vintage": "Vintage",
+    "pastel": "Pastel",
+}
 TEMPERATURE_STRENGTH = 0.4
 MAX_BLUR = 0.03
 MAX_MOTION = 0.12
 MAX_ZOOM = 0.25
 RADIAL_STEPS = 12
 ANIMATION_DURATION = 0.5
+MAX_SHAKE = 0.03
+MAX_VIGNETTE = 0.85
 
 
 def apply_filters(frame: np.ndarray, filters: Filters) -> np.ndarray:
@@ -121,3 +133,49 @@ def animate_text(layer, animation: str):
         return layer.resized(scale).with_position(centered)
 
     return layer
+
+
+def apply_effect(frame: np.ndarray, clip, time: float) -> np.ndarray:
+    """Clip de la piste Effets, appliqué à toute l'image. time part du début du clip."""
+    frame = apply_blur(apply_filters(frame, clip.filters), clip.blur)
+    effect = clip.effect
+    if effect.shake:
+        frame = shake(frame, effect.shake, time)
+    if effect.vignette:
+        frame = (frame * _vignette_mask(frame.shape[0], frame.shape[1], effect.vignette)).astype(np.uint8)
+    level = fade_level(effect, time, clip.duration)
+    if level < 1:
+        frame = (frame * level).astype(np.uint8)
+    return frame
+
+
+def fade_level(effect, time: float, duration: float) -> float:
+    """1 = image normale, 0 = noir."""
+    level = 1.0
+    if effect.fade_in:
+        level = min(level, time / effect.fade_in)
+    if effect.fade_out:
+        level = min(level, (duration - time) / effect.fade_out)
+    return max(0.0, min(level, 1.0))
+
+
+def shake(frame: np.ndarray, amount: int, time: float) -> np.ndarray:
+    height, width = frame.shape[:2]
+    strength = amount / 100 * MAX_SHAKE
+    # des sinus de fréquences différentes donnent un mouvement qui a l'air au hasard, mais pareil à chaque lecture
+    dx = width * strength * (np.sin(time * 23) + np.sin(time * 37.7)) / 2
+    dy = height * strength * (np.sin(time * 29.3) + np.sin(time * 17.1)) / 2
+    # on zoome un peu pour ne pas voir les bords
+    matrix = cv2.getRotationMatrix2D((width / 2, height / 2), 0, 1 + 2 * strength)
+    matrix[0, 2] += dx
+    matrix[1, 2] += dy
+    return cv2.warpAffine(frame, matrix, (width, height), borderMode=cv2.BORDER_REPLICATE)
+
+
+@lru_cache(maxsize=8)
+def _vignette_mask(height: int, width: int, amount: int) -> np.ndarray:
+    # 1 au centre, plus sombre dans les coins
+    y, x = np.ogrid[:height, :width]
+    distance = np.sqrt(((x - width / 2) / (width / 2)) ** 2 + ((y - height / 2) / (height / 2)) ** 2) / np.sqrt(2)
+    darkness = np.clip((distance - 0.35) / 0.65, 0, 1) ** 2 * MAX_VIGNETTE * amount / 100
+    return (1 - darkness).astype(np.float32)[:, :, np.newaxis]

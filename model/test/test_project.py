@@ -349,3 +349,49 @@ def test_cut_piece_fits_back_in_its_place():
     project.trim_start(right, 0)
     assert left.end == pytest.approx(1.1)
     assert right.start == pytest.approx(1.7)
+
+
+def test_add_effect_creates_effect_track_on_top():
+    project = Project()
+    project.add_text(0)
+    effect = project.add_effect(2)
+    project.add_text(8)
+    assert [track.kind for track in project.tracks] == ["effect", "text", "overlay", "video", "audio"]
+    assert project.tracks[0].clips == [effect]
+    assert (effect.kind, effect.name, effect.start, effect.duration) == ("effect", "Effet", 2, 5)
+
+
+def test_text_track_goes_under_effect_track():
+    project = Project()
+    project.add_effect(0)
+    project.add_text(0)
+    assert [track.kind for track in project.tracks][:2] == ["effect", "text"]
+
+
+def test_add_effect_on_locked_track():
+    project = Project()
+    project.add_effect(0)
+    project.tracks[0].locked = True
+    with pytest.raises(ValueError, match="verrouillée"):
+        project.add_effect(10)
+
+
+def test_effect_and_media_stay_on_their_tracks():
+    project = Project()
+    effect = project.add_effect(0)
+    with pytest.raises(ValueError, match="Effets"):
+        project.place(media("image"), project.tracks[0])
+    with pytest.raises(ValueError, match="Vidéo 1"):
+        project.move(effect, project.tracks[2], 0)
+
+
+def test_cut_effect_keeps_fades_at_the_ends():
+    project = Project()
+    effect = project.add_effect(0)
+    effect.effect.fade_in, effect.effect.fade_out, effect.effect.vignette = 1, 1, 40
+    effect.filters.preset = "mono"
+    right = project.cut(effect, 2)
+    assert (effect.effect.fade_in, effect.effect.fade_out) == (1, 0)
+    assert (right.effect.fade_in, right.effect.fade_out, right.effect.vignette) == (0, 1, 40)
+    assert right.filters.preset == "mono"
+    assert right.effect is not effect.effect

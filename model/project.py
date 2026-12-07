@@ -5,11 +5,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from model.media import Media
-from model.settings import AudioSettings, Blur, Filters, ImageSettings, TextStyle
+from model.settings import AudioSettings, Blur, Effect, Filters, ImageSettings, TextStyle
 
 ASPECTS = {"16:9": (16, 9), "9:16": (9, 16), "1:1": (1, 1)}
 IMAGE_DURATION = 5.0
 TEXT_DURATION = 5.0
+EFFECT_DURATION = 5.0
 MIN_DURATION = 0.1
 # pistes acceptées pour chaque type de média, la première est celle par défaut
 TRACKS_FOR_MEDIA = {
@@ -17,6 +18,7 @@ TRACKS_FOR_MEDIA = {
     "image": ("overlay", "video"),
     "audio": ("audio",),
     "text": ("text",),
+    "effect": ("effect",),
 }
 
 
@@ -24,7 +26,7 @@ TRACKS_FOR_MEDIA = {
 class Clip:
     start: float
     duration: float
-    media: Media | None = None  # None pour un clip texte
+    media: Media | None = None  # None pour un clip texte ou effet
     in_point: float = 0.0  # début du clip dans le fichier source
     text: str = ""
     text_style: TextStyle = field(default_factory=TextStyle)
@@ -32,14 +34,19 @@ class Clip:
     filters: Filters = field(default_factory=Filters)
     blur: Blur = field(default_factory=Blur)
     audio: AudioSettings = field(default_factory=AudioSettings)
+    effect: Effect | None = None  # seulement pour un clip de la piste Effets
 
     @property
     def kind(self) -> str:
-        return self.media.kind if self.media else "text"
+        if self.media:
+            return self.media.kind
+        return "effect" if self.effect else "text"
 
     @property
     def name(self) -> str:
-        return self.media.name if self.media else f"Titre « {self.text} »"
+        if self.media:
+            return self.media.name
+        return "Effet" if self.effect else f"Titre « {self.text} »"
 
     @property
     def end(self) -> float:
@@ -53,7 +60,7 @@ class Clip:
 @dataclass
 class Track:
     name: str
-    kind: str  # "text", "overlay", "video" ou "audio"
+    kind: str  # "effect", "text", "overlay", "video" ou "audio"
     clips: list[Clip] = field(default_factory=list)
     hidden: bool = False
     locked: bool = False
@@ -146,10 +153,14 @@ class Project:
             copy.copy(clip.filters),
             copy.copy(clip.blur),
             copy.copy(clip.audio),
+            copy.copy(clip.effect),
         )
         right.audio.fade_in = 0.0
         right.text_style.animation = "none"
         clip.audio.fade_out = 0.0
+        if clip.effect:
+            right.effect.fade_in = 0.0
+            clip.effect.fade_out = 0.0
         clip.duration = time - clip.start
         track.clips.append(right)
         return right
@@ -197,15 +208,27 @@ class Project:
         return track
 
     def add_text(self, start: float, text: str = "Votre texte") -> Clip:
-        track = next((track for track in self.tracks if track.kind == "text"), None)
-        if track is None:
-            track = Track("Texte", "text")
-            self.tracks.insert(0, track)
-        if track.locked:
-            raise ValueError(f"La piste {track.name} est verrouillée.")
+        track = self.special_track("text", "Texte")
         clip = Clip(track.free_start(start, TEXT_DURATION), TEXT_DURATION, text=text)
         track.clips.append(clip)
         return clip
+
+    def add_effect(self, start: float) -> Clip:
+        track = self.special_track("effect", "Effets")
+        clip = Clip(track.free_start(start, EFFECT_DURATION), EFFECT_DURATION, effect=Effect())
+        track.clips.append(clip)
+        return clip
+
+    def special_track(self, kind: str, name: str) -> Track:
+        """Piste Texte ou Effets, créée au premier clip. Les effets restent tout en haut pour s'appliquer à tout."""
+        track = next((track for track in self.tracks if track.kind == kind), None)
+        if track is None:
+            track = Track(name, kind)
+            above = 1 if kind == "text" and self.tracks[0].kind == "effect" else 0
+            self.tracks.insert(above, track)
+        if track.locked:
+            raise ValueError(f"La piste {track.name} est verrouillée.")
+        return track
 
 
 def even(value: float) -> int:

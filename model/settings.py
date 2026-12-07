@@ -51,3 +51,11 @@ class AudioSettings:
     fade_out: float = 0.0
     muted: bool = False
     normalize: bool = False
+
+
+@dataclass
+class Effect:
+    fade_in: float = 0.0  # fondu depuis le noir, en secondes
+    fade_out: float = 0.0  # fondu vers le noir
+    vignette: int = 0
+    shake: int = 0

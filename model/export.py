@@ -19,7 +19,7 @@ from moviepy import (
     afx,
 )
 
-from model.effects import animate_text, apply_blur, apply_filters
+from model.effects import animate_text, apply_blur, apply_effect, apply_filters
 from model.project import Clip, Project, even
 from model.settings import AudioSettings
 
@@ -176,6 +176,11 @@ def build_video(project: Project, size: tuple[int, int], sources: list, with_aud
     reference = project.frame_size()
     # la première piste est au-dessus, donc on empile à partir de la dernière
     for track in reversed(project.tracks):
+        if track.kind == "effect":
+            if track.clips and not track.hidden:
+                below = CompositeVideoClip(layers, size=size).with_duration(project.duration)
+                layers = [_with_effects(below, list(track.clips))]
+            continue
         for clip in track.clips:
             if clip.kind == "text" and not clip.text.strip():
                 continue
@@ -187,6 +192,19 @@ def build_video(project: Project, size: tuple[int, int], sources: list, with_aud
     if sounds:
         video = video.with_audio(CompositeAudioClip(sounds).with_duration(project.duration))
     return video
+
+
+def _with_effects(video, clips: list[Clip]):
+    """Les clips d'effet s'appliquent à l'image formée par toutes les pistes du dessous."""
+
+    def process(get_frame, t):
+        frame = get_frame(t)
+        for clip in clips:
+            if clip.start <= t < clip.end:
+                frame = apply_effect(frame, clip, t - clip.start)
+        return frame
+
+    return video.transform(process)
 
 
 def _picture(clip: Clip, size: tuple[int, int], reference: tuple[int, int], sources: list):
