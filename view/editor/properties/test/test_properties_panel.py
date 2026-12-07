@@ -39,7 +39,7 @@ def test_video_header_uses_clip_color(panel):
 
 @pytest.mark.parametrize(
     ("kind", "default_tab"),
-    [("text", "text"), ("image", "image"), ("video", "filters"), ("audio", "audio")],
+    [("text", "text"), ("image", "image"), ("video", "filters"), ("audio", "audio"), ("effect", "effect")],
 )
 def test_show_clip_opens_default_tab(panel, kind, default_tab):
     panel.show_clip(TRACK, clip(kind))
@@ -47,7 +47,7 @@ def test_show_clip_opens_default_tab(panel, kind, default_tab):
     assert panel.propertyStack.currentIndex() == TABS.index(default_tab)
 
 
-@pytest.mark.parametrize("kind", ["text", "image", "video", "audio"])
+@pytest.mark.parametrize("kind", ["text", "image", "video", "audio", "effect"])
 def test_unavailable_tabs_marked(panel, kind):
     panel.show_clip(TRACK, clip(kind))
     for name, button in panel.tab_buttons.items():
@@ -123,3 +123,24 @@ def test_show_clip_after_nothing(panel):
     panel.show_nothing()
     panel.show_clip(TRACK, clip("audio"))
     assert panel.propertyStack.currentIndex() == TABS.index("audio")
+
+
+def test_effect_clip_only_has_effect_tab(qtbot, panel):
+    panel.show_clip(TRACK, clip("effect"))
+    qtbot.mouseClick(panel.filtersTabButton, Qt.MouseButton.LeftButton)
+    assert panel.propertyStack.currentIndex() == EMPTY_PAGE
+
+
+@pytest.mark.parametrize(("tab", "kind"), [("text", "audio"), ("effect", "video")])
+def test_empty_tab_button_asks_to_add(qtbot, panel, tab, kind):
+    panel.show_clip(TRACK, clip(kind))
+    qtbot.mouseClick(panel.tab_buttons[tab], Qt.MouseButton.LeftButton)
+    with qtbot.waitSignal(panel.add_requested) as blocker:
+        panel.emptyActionButton.click()
+    assert blocker.args == [tab]
+
+
+def test_empty_effect_tab_points_to_library(qtbot, panel):
+    panel.show_clip(TRACK, clip("video"))
+    qtbot.mouseClick(panel.effectTabButton, Qt.MouseButton.LeftButton)
+    assert panel.emptyActionButton.text() == "Voir les effets"

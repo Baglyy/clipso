@@ -349,3 +349,83 @@ def test_cut_piece_fits_back_in_its_place():
     project.trim_start(right, 0)
     assert left.end == pytest.approx(1.1)
     assert right.start == pytest.approx(1.7)
+
+
+def test_add_effect_creates_effect_track_on_top():
+    project = Project()
+    project.add_text(0)
+    effect = project.add_effect("vignette", 2)
+    project.add_text(8)
+    assert [track.kind for track in project.tracks] == ["effect", "text", "overlay", "video", "audio"]
+    assert project.tracks[0].clips == [effect]
+    assert (effect.kind, effect.name, effect.start, effect.duration) == ("effect", "Vignette", 2, 5)
+    assert (effect.effect.intensity, effect.effect.fade_in, effect.effect.fade_out) == (100, 1, 1)
+
+
+def test_text_track_goes_under_effect_tracks():
+    project = Project()
+    project.add_effect("film", 0)
+    project.add_effect("glitch", 0)
+    project.add_text(0)
+    assert [track.kind for track in project.tracks][:3] == ["effect", "effect", "text"]
+
+
+def test_busy_effect_track_creates_new_one_on_top():
+    project = Project()
+    first = project.add_effect("film", 0)
+    second = project.add_effect("vignette", 3)
+    third = project.add_effect("glitch", 6)
+    assert [track.name for track in project.tracks[:2]] == ["Effets 2", "Effets"]
+    assert project.tracks[0].clips == [second]
+    assert project.tracks[1].clips == [first, third]
+
+
+def test_effect_never_before_zero():
+    assert Project().add_effect("film", -2).start == 0
+
+
+def test_locked_effect_track_is_skipped():
+    project = Project()
+    project.add_effect("film", 0)
+    project.tracks[0].locked = True
+    effect = project.add_effect("glitch", 10)
+    assert project.tracks[0].name == "Effets 2"
+    assert project.tracks[0].clips == [effect]
+
+
+def test_effect_and_media_stay_on_their_tracks():
+    project = Project()
+    effect = project.add_effect("film", 0)
+    with pytest.raises(ValueError, match="Effets"):
+        project.place(media("image"), project.tracks[0])
+    with pytest.raises(ValueError, match="Vidéo 1"):
+        project.move(effect, project.tracks[2], 0)
+
+
+def test_cut_fade_keeps_fades_at_the_ends():
+    project = Project()
+    effect = project.add_effect("fade", 0)
+    right = project.cut(effect, 2)
+    assert (effect.effect.fade_in, effect.effect.fade_out) == (1, 0)
+    assert (right.effect.fade_in, right.effect.fade_out) == (0, 1)
+    assert right.effect is not effect.effect
+
+
+def test_cut_other_effect_copies_settings():
+    project = Project()
+    effect = project.add_effect("vignette", 0)
+    effect.effect.intensity = 40
+    right = project.cut(effect, 2)
+    assert (right.effect.kind, right.effect.intensity, right.effect.fade_in) == ("vignette", 40, 1)
+
+
+def test_flash_is_short_and_peaks_in_the_middle():
+    flash = Project().add_effect("flash", 0)
+    assert (flash.duration, flash.effect.fade_in, flash.effect.fade_out) == (1, 0.5, 0.5)
+
+
+def test_cut_flash_keeps_fades_at_the_ends():
+    project = Project()
+    flash = project.add_effect("flash", 0)
+    right = project.cut(flash, 0.4)
+    assert (flash.effect.fade_out, right.effect.fade_in) == (0, 0)

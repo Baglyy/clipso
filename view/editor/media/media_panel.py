@@ -6,7 +6,7 @@ from PyQt6 import uic
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QLabel, QWidget
 
-from view.editor.media.media_tile import MediaTile
+from view.editor.media.media_tile import EffectTile, MediaTile
 from view.theme import WHITE, icon
 from view.ui_helpers import clickable
 
@@ -16,11 +16,13 @@ EMPTY_TEXTS = {
     "video": "Aucune vidéo importée.",
     "audio": "Aucun son importé.",
     "image": "Aucune image importée.",
+    "effect": "",
 }
 
 
 class MediaPanel(QWidget):
     media_activated = pyqtSignal(int)
+    effect_activated = pyqtSignal(str)
     files_dropped = pyqtSignal(list)  # chemins des fichiers glissés depuis l'explorateur de fichiers
 
     def __init__(self, parent=None):
@@ -28,6 +30,7 @@ class MediaPanel(QWidget):
         uic.loadUi(Path(__file__).parent / "media_panel.ui", self)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.tiles: list[MediaTile] = []
+        self.effect_tiles: list[EffectTile] = []
         self._stretch_row = 0
         # colonnes de même largeur, quel que soit le contenu des vignettes
         for column in range(COLUMNS):
@@ -49,6 +52,7 @@ class MediaPanel(QWidget):
             self.filterVideoButton: "video",
             self.filterAudioButton: "audio",
             self.filterImageButton: "image",
+            self.filterEffectButton: "effect",
         }
         for button in self._filters:
             clickable(button)
@@ -64,6 +68,15 @@ class MediaPanel(QWidget):
             tile.activated.connect(self.media_activated)
         self.mediaCountLabel.setText(count_text(len(media)))
         self._refresh_grid()
+
+    def set_effects(self, effects: list[dict]):
+        self.effect_tiles = [EffectTile(effect) for effect in effects]
+        for tile in self.effect_tiles:
+            tile.effect_activated.connect(self.effect_activated)
+        self._refresh_grid()
+
+    def show_effects(self):
+        self.filterEffectButton.setChecked(True)
 
     def set_importing(self, done: int, total: int):
         importing = done < total
@@ -98,10 +111,13 @@ class MediaPanel(QWidget):
     def _refresh_grid(self):
         kind = next((kind for button, kind in self._filters.items() if button.isChecked()), None)
         grid = self.mediaGrid
-        for tile in self.tiles:
+        for tile in self.tiles + self.effect_tiles:
             grid.removeWidget(tile)
             tile.hide()
-        visible = [tile for tile in self.tiles if kind is None or tile.media["kind"] == kind]
+        if kind == "effect":
+            visible = self.effect_tiles
+        else:
+            visible = [tile for tile in self.tiles if kind is None or tile.media["kind"] == kind]
         for index, tile in enumerate(visible):
             grid.addWidget(tile, index // COLUMNS, index % COLUMNS, Qt.AlignmentFlag.AlignTop)
             tile.show()

@@ -234,6 +234,15 @@ def test_paint_event_does_not_crash(timeline, sample_tracks, qtbot):
     timeline.repaint()
 
 
+def test_paint_effect_track(timeline, qtbot):
+    effect = {"name": "Effet", "kind": "effect", "start": 1.0, "duration": 3.0, "text": "N&B · Fondu au noir"}
+    timeline.set_tracks([{"name": "Effets", "kind": "effect", "clips": [effect]}], 10.0)
+    timeline.show()
+    qtbot.waitExposed(timeline)
+    timeline.select(timeline.tracks[0], effect)
+    timeline.repaint()
+
+
 def drop(timeline, x, y, media_index=1):
     from PyQt6.QtCore import QMimeData, QPointF
     from PyQt6.QtGui import QDropEvent
@@ -256,6 +265,50 @@ def test_drop_media_on_track(timeline, qtbot):
     media_index, track_index, seconds = blocker.args
     assert (media_index, track_index) == (4, 1)
     assert seconds == pytest.approx(3.0, abs=0.1)
+
+
+def test_drop_effect(timeline, qtbot):
+    from PyQt6.QtCore import QMimeData, QPointF
+    from PyQt6.QtGui import QDropEvent
+
+    from view.editor.media.media_tile import EFFECT_MIME_TYPE
+
+    mime = QMimeData()
+    mime.setData(EFFECT_MIME_TYPE, b"vignette")
+    row = list(timeline.track_rects())[2][1]
+    event = QDropEvent(
+        QPointF(timeline.x_for(2.0), row.center().y()),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    with qtbot.assertNotEmitted(timeline.media_dropped), qtbot.waitSignal(timeline.effect_dropped) as blocker:
+        timeline.dropEvent(event)
+    assert blocker.args[0] == "vignette"
+    assert blocker.args[1] == pytest.approx(2.0, abs=0.1)
+
+
+@pytest.mark.parametrize(("mime_type", "highlighted"), [("media", 1), ("effect", None)])
+def test_drag_over_track_highlights_only_media(timeline, mime_type, highlighted):
+    from PyQt6.QtCore import QMimeData, QPointF
+    from PyQt6.QtGui import QDragMoveEvent
+
+    from view.editor.media.media_tile import EFFECT_MIME_TYPE, MEDIA_MIME_TYPE
+
+    mime = QMimeData()
+    mime.setData(EFFECT_MIME_TYPE if mime_type == "effect" else MEDIA_MIME_TYPE, b"1")
+    row = list(timeline.track_rects())[1][1]
+    event = QDragMoveEvent(
+        QPointF(50, row.center().y()).toPoint(),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    timeline.dragMoveEvent(event)
+    assert timeline._drop_track == highlighted
+    assert event.isAccepted()
 
 
 def test_drop_outside_tracks_is_ignored(timeline, qtbot):

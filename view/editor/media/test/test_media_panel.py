@@ -50,6 +50,7 @@ def test_initial_state(panel):
         panel.filterVideoButton: "video",
         panel.filterAudioButton: "audio",
         panel.filterImageButton: "image",
+        panel.filterEffectButton: "effect",
     }
     assert panel._filters == expected_filters
 
@@ -177,6 +178,37 @@ def test_tile_double_click_is_forwarded(panel, sample_media, qtbot):
     assert blocker.args == [2]
 
 
+EFFECTS = [
+    {"key": "zoom", "name": "Zoom avant", "kind": "effect", "thumbnail": None},
+    {"key": "glitch", "name": "Glitch", "kind": "effect", "thumbnail": None},
+]
+
+
+def test_effects_only_in_effect_filter(panel, sample_media):
+    panel.set_media(sample_media)
+    panel.set_effects([dict(effect) for effect in EFFECTS])
+    assert all(tile.isHidden() for tile in panel.effect_tiles)
+    panel.show_effects()
+    assert panel.filterEffectButton.isChecked()
+    assert [tile.media["name"] for tile in panel.effect_tiles if not tile.isHidden()] == ["Zoom avant", "Glitch"]
+    assert all(tile.isHidden() for tile in panel.tiles)
+
+
+def test_effect_double_click_is_forwarded(panel, qtbot):
+    panel.set_effects([dict(effect) for effect in EFFECTS])
+    with qtbot.waitSignal(panel.effect_activated) as blocker:
+        qtbot.mouseDClick(panel.effect_tiles[1], Qt.MouseButton.LeftButton)
+    assert blocker.args == ["glitch"]
+
+
+def test_effect_tile_drag_data(panel):
+    from view.editor.media.media_tile import EFFECT_MIME_TYPE
+
+    panel.set_effects([dict(effect) for effect in EFFECTS])
+    mime = panel.effect_tiles[0].mime_data()
+    assert bytes(mime.data(EFFECT_MIME_TYPE)).decode() == "zoom"
+
+
 def test_long_names_stay_inside_narrow_panel(panel, qtbot):
     """Un nom de fichier long ne doit pas pousser la deuxième colonne hors du panneau."""
     long_name = "Vacances à Biarritz - la plage au coucher du soleil.mp4"
@@ -279,8 +311,8 @@ def test_filters_and_hint_fit_at_minimum_width(panel, qtbot):
         qtbot.waitExposed(panel)
         qtbot.wait(20)
         for button in panel._filters:
-            # 6 px de marge de chaque côté (clipso.qss) : avec moins de place, Qt raccourcit le texte (« I…s »)
-            needed = button.fontMetrics().horizontalAdvance(button.text()) + 2 * 6
+            # 1 px de marge de chaque côté (#mediaFilters dans clipso.qss) : avec moins de place, Qt raccourcit le texte
+            needed = button.fontMetrics().horizontalAdvance(button.text()) + 2 * 1
             assert button.width() >= needed, button.text()
     finally:
         QApplication.instance().setStyleSheet(previous_style)

@@ -9,15 +9,16 @@ import os
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from model.effects import EFFECTS
 from model.media import Media
 from model.project import ASPECTS, Clip, Project, Track
-from model.settings import AudioSettings, Blur, Filters, ImageSettings, TextStyle
+from model.settings import AudioSettings, Blur, Effect, Filters, ImageSettings, TextStyle
 
 EXTENSION = ".json"
 FORMAT = "clipso"
 VERSION = 1
 SETTINGS = {"text_style": TextStyle, "image": ImageSettings, "filters": Filters, "blur": Blur, "audio": AudioSettings}
-TRACK_KINDS = ("text", "overlay", "video", "audio")
+TRACK_KINDS = ("effect", "text", "overlay", "video", "audio")
 
 
 class ProjectFileError(ValueError):
@@ -65,6 +66,7 @@ def _clip_data(clip: Clip, project: Project) -> dict:
     }
     for name in SETTINGS:
         data[name] = asdict(getattr(clip, name))
+    data["effect"] = asdict(clip.effect) if clip.effect else None
     return data
 
 
@@ -164,7 +166,11 @@ def build_project(project_file: ProjectFile, media: list[Media | None]) -> tuple
                 if name not in removed:
                     removed.append(name)
                 continue
-            track.clips.append(_clip(clip_data, clip_media))
+            clip = _clip(clip_data, clip_media)
+            # effet d'une version plus récente de Clipso : on ne sait pas le dessiner
+            if clip.effect and clip.effect.kind not in EFFECTS:
+                continue
+            track.clips.append(clip)
         # verrouillée à la fin, pour que l'ajout des clips ne soit pas refusé
         track.locked = bool(track_data.get("locked"))
         project.tracks.append(track)
@@ -175,6 +181,8 @@ def _clip(data: dict, media: Media | None) -> Clip:
     clip = Clip(float(data["start"]), float(data["duration"]), media, float(data["in_point"]), data["text"])
     for name, settings_class in SETTINGS.items():
         setattr(clip, name, _settings(settings_class, data.get(name)))
+    if isinstance(data.get("effect"), dict):
+        clip.effect = _settings(Effect, data["effect"])
     return clip
 
 

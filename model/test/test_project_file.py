@@ -37,6 +37,8 @@ def reopen(path):
 
 
 def test_round_trip_keeps_everything(project, tmp_path):
+    project.add_effect("vignette", 0).effect.intensity = 40
+    project.add_effect("fade", 0.2).effect.fade_out = 2.5
     path = tmp_path / "Vacances.json"
     save(project, path)
     assert project.name == "Vacances"
@@ -45,9 +47,11 @@ def test_round_trip_keeps_everything(project, tmp_path):
     assert removed == []
     assert reopened.name == "Vacances"
     assert project_data(reopened) == project_data(project)
-    assert [track.name for track in reopened.tracks] == ["Texte", "Vidéo 2", "Vidéo 1", "Audio 1"]
+    assert [track.name for track in reopened.tracks] == ["Effets 2", "Effets", "Texte", "Vidéo 2", "Vidéo 1", "Audio 1"]
+    assert (reopened.tracks[0].clips[0].effect.kind, reopened.tracks[0].clips[0].effect.fade_out) == ("fade", 2.5)
+    assert reopened.tracks[1].clips[0].effect.intensity == 40
     # les clips pointent sur les médias du projet, pas sur des copies
-    assert reopened.tracks[2].clips[0].media is reopened.media[0]
+    assert reopened.tracks[4].clips[0].media is reopened.media[0]
     assert reopened.media[0].thumbnail is not None
 
 
@@ -208,3 +212,18 @@ def test_file_listed_twice_gives_one_media(project, tmp_path):
     assert removed == []
     assert len(reopened.media) == 3 and reopened.media[2] is logo
     assert reopened.tracks[1].clips[0].media is logo
+
+
+def test_unknown_effect_is_skipped(tmp_path):
+    project = Project()
+    project.add_effect("glitch", 0)
+    project.add_effect("zoom", 0)
+    path = tmp_path / "projet.json"
+    save(project, path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["tracks"][0]["clips"][0]["effect"]["kind"] = "effet_du_futur"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    reopened, _ = reopen(path)
+    assert reopened.tracks[0].clips == []
+    assert reopened.tracks[1].clips[0].effect.kind == "glitch"

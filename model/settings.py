@@ -51,3 +51,12 @@ class AudioSettings:
     fade_out: float = 0.0
     muted: bool = False
     normalize: bool = False
+
+
+@dataclass
+class Effect:
+    kind: str = "mono"  # une des clés de EFFECTS (model/effects.py)
+    intensity: int = 100
+    # seulement pour le fondu au noir, en secondes
+    fade_in: float = 1.0
+    fade_out: float = 1.0

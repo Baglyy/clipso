@@ -212,6 +212,43 @@ def test_empty_text_is_not_exported():
     assert preview_frame(project, 1, 90).max() == 0
 
 
+def test_effect_applies_to_every_track_below(project):
+    before = preview_frame(project, 0.4, 90)
+    project.add_effect("flash", 0)
+    after = preview_frame(project, 0.5, 90)
+    assert not np.array_equal(before, after)
+    # en plein milieu du flash, vidéo, image et texte sont tous recouverts de blanc
+    assert after.min() == 255
+
+
+def test_effect_only_during_its_clip(project):
+    before = preview_frame(project, 0.1, 90)
+    project.add_effect("film", 0.3)
+    assert np.array_equal(before, preview_frame(project, 0.1, 90))
+
+
+def test_two_effect_tracks_add_up(project):
+    project.add_effect("vignette", 0)
+    project.add_effect("fade", 0).effect.fade_in = 2
+    assert len([track for track in project.tracks if track.kind == "effect"]) == 2
+    frame = preview_frame(project, 0.5, 90).astype(int)
+    assert frame[0, 0].sum() < frame[45, 80].sum()
+    assert 0 < frame.max() < 255
+
+
+def test_fade_to_black_is_exported(project):
+    project.add_effect("fade", 0).effect.fade_in = 0.5
+    assert preview_frame(project, 0, 90).max() == 0
+    assert preview_frame(project, 0.6, 90).max() > 0
+
+
+def test_hidden_effect_track_is_ignored(project):
+    before = preview_frame(project, 0.5, 90)
+    project.add_effect("glitch", 0)
+    project.tracks[0].hidden = True
+    assert np.array_equal(before, preview_frame(project, 0.5, 90))
+
+
 def logo_clip(width, height, **image):
     clip = Clip(0, 5, Media("logo.png", "image", width=width, height=height))
     for name, value in image.items():
