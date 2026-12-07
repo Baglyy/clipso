@@ -531,3 +531,10 @@ def test_volume_slider_controls_sound(controller, window):
     panel.volumeSlider.setValue(30)
     assert controller.audio_player.volume == 0.3
     assert not controller.audio_player.muted
+
+
+def test_files_dropped_on_media_panel_are_imported(controller, window, media_files, qtbot):
+    controller.new_project()
+    window.editor_page.mediaPanel.files_dropped.emit([str(media_files["image"]), str(media_files["audio"])])
+    qtbot.waitUntil(lambda: controller.import_worker is None, timeout=30_000)
+    assert [media.name for media in controller.project.media] == ["logo.png", "son.wav"]

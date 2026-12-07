@@ -15,6 +15,7 @@ COLUMNS = 2
 
 class MediaPanel(QWidget):
     media_activated = pyqtSignal(int)
+    files_dropped = pyqtSignal(list)  # chemins des fichiers glissés depuis l'explorateur de fichiers
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -28,6 +29,8 @@ class MediaPanel(QWidget):
 
         self.importButton.setIcon(icon("plus-bold", WHITE))
         clickable(self.importButton)
+        # on peut déposer des fichiers n'importe où sur le panneau, pas seulement sur le cadre
+        self.setAcceptDrops(True)
 
         self._filters = {
             self.filterAllButton: None,
@@ -57,6 +60,28 @@ class MediaPanel(QWidget):
         else:
             self.mediaCountLabel.setText(f"{len(self.tiles)} fichiers")
 
+    def dragEnterEvent(self, event):
+        # pendant un import, le bouton est désactivé : un second import en même temps n'est pas géré
+        if self.importButton.isEnabled() and _local_files(event.mimeData()):
+            event.acceptProposedAction()
+            self._set_dragging(True)
+
+    def dragLeaveEvent(self, event):
+        self._set_dragging(False)
+
+    def dropEvent(self, event):
+        self._set_dragging(False)
+        paths = _local_files(event.mimeData())
+        if paths:
+            event.acceptProposedAction()
+            self.files_dropped.emit(paths)
+
+    def _set_dragging(self, dragging: bool):
+        self.dropZone.setProperty("dragging", dragging)
+        # force Qt à réappliquer le QSS, qui dépend de la propriété « dragging »
+        self.dropZone.style().unpolish(self.dropZone)
+        self.dropZone.style().polish(self.dropZone)
+
     def _refresh_grid(self):
         kind = next((kind for button, kind in self._filters.items() if button.isChecked()), None)
         grid = self.mediaGrid
@@ -71,3 +96,10 @@ class MediaPanel(QWidget):
         grid.setRowStretch(self._stretch_row, 0)
         self._stretch_row = len(visible) // COLUMNS + 1
         grid.setRowStretch(self._stretch_row, 1)
+
+
+def _local_files(mime) -> list[str]:
+    """Fichiers du disque glissés (pas les liens web, ni les vignettes glissées depuis ce panneau)."""
+    if not mime.hasUrls():
+        return []
+    return [url.toLocalFile() for url in mime.urls() if url.isLocalFile()]

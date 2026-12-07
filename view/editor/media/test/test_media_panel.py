@@ -1,5 +1,6 @@
 import pytest
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent
 
 # Adapter l'import selon l'arborescence de votre projet
 from view.editor.media.media_panel import COLUMNS, MediaPanel
@@ -189,3 +190,57 @@ def test_long_names_stay_inside_narrow_panel(panel, qtbot):
         assert tile.geometry().right() < viewport
     first, second = panel.tiles[0], panel.tiles[1]
     assert first.width() == second.width()
+
+
+def mime_with(*urls):
+    mime = QMimeData()
+    mime.setUrls([QUrl(url) for url in urls])
+    return mime
+
+
+def drag_enter(panel, mime):
+    event = QDragEnterEvent(
+        QPoint(50, 300), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    )
+    panel.dragEnterEvent(event)
+    return event
+
+
+def drop(panel, mime):
+    event = QDropEvent(
+        QPointF(50, 300), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    )
+    panel.dropEvent(event)
+    return event
+
+
+def test_panel_accepts_files_from_file_manager(panel, qtbot):
+    assert panel.acceptDrops()
+    mime = mime_with("file:///home/moi/plage.mp4", "file:///home/moi/son.wav", "https://exemple.fr/video.mp4")
+    assert drag_enter(panel, mime).isAccepted()
+    assert panel.dropZone.property("dragging") is True
+
+    with qtbot.waitSignal(panel.files_dropped) as dropped:
+        drop(panel, mime)
+    assert dropped.args == [["/home/moi/plage.mp4", "/home/moi/son.wav"]]
+    assert panel.dropZone.property("dragging") is False
+
+
+def test_leaving_removes_highlight(panel):
+    drag_enter(panel, mime_with("file:///home/moi/plage.mp4"))
+    panel.dragLeaveEvent(QDragLeaveEvent())
+    assert panel.dropZone.property("dragging") is False
+
+
+@pytest.mark.parametrize("mime", [QMimeData(), "web"])
+def test_panel_refuses_non_files(panel, qtbot, mime):
+    if mime == "web":
+        mime = mime_with("https://exemple.fr/video.mp4")
+    assert not drag_enter(panel, mime).isAccepted()
+    with qtbot.assertNotEmitted(panel.files_dropped):
+        drop(panel, mime)
+
+
+def test_no_drop_during_import(panel):
+    panel.set_importing(1, 3)
+    assert not drag_enter(panel, mime_with("file:///home/moi/plage.mp4")).isAccepted()

@@ -71,6 +71,7 @@ class AppController:
 
         self.editor.mediaPanel.importButton.clicked.connect(self.import_media)
         self.editor.mediaPanel.media_activated.connect(self.place_media)
+        self.editor.mediaPanel.files_dropped.connect(self.add_media)
         self.editor.timeline.media_dropped.connect(self.drop_media)
         self.editor.timeline.clip_selected.connect(self.select_clip)
         self.editor.timeline.clip_moved.connect(self.move_clip)

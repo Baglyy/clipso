@@ -527,6 +527,12 @@ QFrame#dropZone {
     border-radius: 14px;
 }
 
+/* des fichiers sont glissés au-dessus du panneau */
+QFrame#dropZone[dragging="true"] {
+    background: #E3EEE5;
+    border-color: #468A57;
+}
+
 QFrame#dropZone QLabel {
     border: none;
 }
