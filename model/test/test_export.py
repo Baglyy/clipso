@@ -149,7 +149,10 @@ def test_audio_settings_do_not_crash(project, tmp_path):
     image.image.rotation = 45
     image.image.opacity = 50
     image.filters.brightness = 20
-    assert export(project, settings(tmp_path), logger=None).exists()
+    sound.audio.effect = "echo"
+    project.tracks[1].clips[0].audio.effect = "high"
+    path = export(project, settings(tmp_path), logger=None)
+    assert has_audio_stream(path)
 
 
 def test_estimated_size_is_close(project, tmp_path):
@@ -275,3 +278,20 @@ def test_image_box_position_and_rotation():
     x, y, width, height = image_box(logo_clip(200, 100, rotation=90), size, size)
     assert (width, height) == (pytest.approx(100), pytest.approx(200))
     assert (x + width / 2, y + height / 2) == (pytest.approx(960), pytest.approx(540))
+
+
+def test_blend_modes_change_the_picture(media_files):
+    project = Project()
+    for kind in ("video", "image"):
+        media = Media.from_file(media_files[kind])
+        project.add_media(media)
+        project.place(media)
+    image = project.tracks[0].clips[0]
+    image.image.scale = 400
+    frames = {}
+    for mode in ("normal", "multiply", "screen", "overlay"):
+        image.image.blend = mode
+        frames[mode] = preview_frame(project, 0.5).astype(int)
+    assert frames["screen"].mean() > frames["multiply"].mean()
+    for mode in ("multiply", "screen", "overlay"):
+        assert not np.array_equal(frames[mode], frames["normal"])
