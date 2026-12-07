@@ -1,6 +1,7 @@
 import pytest
 from PyQt6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PyQt6.QtGui import QDragEnterEvent, QDragLeaveEvent, QDropEvent
+from PyQt6.QtWidgets import QApplication
 
 # Adapter l'import selon l'arborescence de votre projet
 from view.editor.media.media_panel import COLUMNS, MediaPanel, count_text
@@ -264,3 +265,23 @@ def test_empty_messages(panel, sample_media):
     assert panel.emptyLabel.text() == "Aucun son importé."
     panel.filterVideoButton.setChecked(True)
     assert panel.emptyLabel.isHidden()
+
+
+def test_filters_and_hint_fit_at_minimum_width(panel, qtbot):
+    from main import load_style
+
+    # le style donne la taille du texte et la marge intérieure des boutons
+    previous_style = QApplication.instance().styleSheet()
+    load_style(QApplication.instance())
+    try:
+        panel.resize(panel.minimumWidth(), 600)
+        panel.show()
+        qtbot.waitExposed(panel)
+        qtbot.wait(20)
+        for button in panel._filters:
+            # 6 px de marge de chaque côté (clipso.qss) : avec moins de place, Qt raccourcit le texte (« I…s »)
+            needed = button.fontMetrics().horizontalAdvance(button.text()) + 2 * 6
+            assert button.width() >= needed, button.text()
+    finally:
+        QApplication.instance().setStyleSheet(previous_style)
+    assert panel.dropHintLabel.wordWrap()
