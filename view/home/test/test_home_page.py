@@ -4,6 +4,7 @@ from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import QLabel
 
 from view.home.home_page import HomePage, _format_pixmap
+from view.home.recent_project_item import RecentProjectItem
 
 
 @pytest.fixture
@@ -101,10 +102,13 @@ def test_recent_projects_empty_state(page):
     assert "Aucun projet récent" in page.recentEmptyLabel.text()
 
 
-def test_set_recent_projects_replaces_list(page, qtbot):
+def test_set_recent_projects_replaces_list(page):
     page.set_recent_projects([recent("Vacances", "/a.json"), recent("Mariage", "/b.json")])
     page.set_recent_projects([recent("Anniversaire", "/c.json")])
-    qtbot.wait(0)  # laisse Qt supprimer les anciennes lignes
+    # les anciennes lignes disparaissent tout de suite, sans attendre que Qt les supprime
+    shown = page.recentProjectsContainer.findChildren(RecentProjectItem)
+    assert [item for item in shown if item.isVisibleTo(page)] == [page.recent_items[0][1]]
+    assert page.recentProjectsLayout.count() == 3  # message vide, ligne, espace du bas
     titles = [item.findChild(QLabel, "projectTitle").text() for _, item in page.recent_items]
     assert titles == ["Anniversaire"]
     assert not page.recentEmptyLabel.isVisibleTo(page)

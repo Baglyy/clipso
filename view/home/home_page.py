@@ -104,6 +104,9 @@ class HomePage(QWidget):
     def set_recent_projects(self, projects: list[dict]):
         """Remplace la liste. Chaque projet : path, title, meta, duration, color, et image (QImage ou None)."""
         for _, item in self.recent_items:
+            # retirée tout de suite : deleteLater seul la laisserait affichée jusqu'au prochain tour de Qt
+            self.recentProjectsLayout.removeWidget(item)
+            item.hide()
             item.deleteLater()
         self.recent_items = []
         for project in projects:
