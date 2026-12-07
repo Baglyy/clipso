@@ -77,8 +77,7 @@ class PropertiesPanel(QWidget):
         super().__init__(parent)
         uic.loadUi(Path(__file__).parent / "properties_panel.ui", self)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        # TODO: type de clip « image » par défaut ; selectionNameLabel et selectionMetaLabel sont figés dans le .ui
-        self.clip_kind = "image"
+        self.clip_kind = None
         self.emptyActionButton.setIcon(icon("plus-bold"))
         self.empty_tab = None
         self.emptyActionButton.clicked.connect(lambda: self.add_requested.emit(self.empty_tab))
@@ -106,6 +105,7 @@ class PropertiesPanel(QWidget):
         }
         for tab, page in self.pages.items():
             page.changed.connect(lambda t=tab: self.settings_changed.emit(t, self.pages[t].values()))
+        self.show_nothing()
 
     def set_values(self, values: dict):
         for tab, tab_values in values.items():

@@ -522,3 +522,15 @@ def test_paint_keyframes(marked):
     assert marked.grab().toImage().pixelColor(point).name() == GREEN.lower()
     marked.set_show_keyframes(False)
     assert marked.grab().toImage().pixelColor(point).name() != GREEN.lower()
+
+
+@pytest.mark.parametrize(("snapping", "expected"), [(True, 1.0), (False, None)])
+def test_magnet_sticks_clip_to_neighbour(timeline, qtbot, snapping, expected):
+    timeline.snapping = snapping
+    pps = timeline.pixels_per_second()
+    center = clip_rects(timeline, 0)[0].center().toPoint()
+    # la fin du clip (5 s) arrive 4 pixels avant le clip suivant (6 s)
+    shift = round(pps) - 4
+    with qtbot.waitSignal(timeline.clip_moved) as blocker:
+        drag(qtbot, timeline, center, center + QPoint(shift, 0))
+    assert blocker.args[2] == pytest.approx(expected if expected is not None else shift / pps, abs=0.01)

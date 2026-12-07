@@ -23,6 +23,7 @@ MIN_WIDTH_FOR_DURATION = 90
 EDGE_WIDTH = 6
 DRAG_THRESHOLD = 4
 MIN_TRIM = 0.1
+SNAP_DISTANCE = 8  # en pixels, pour le magnétisme
 SCENE_MARK_SIZE = 13
 KEYFRAME_TICK = 8
 
@@ -44,6 +45,8 @@ class TimelineView(QWidget):
         self.tracks: list[dict] = []
         self.duration = 0.0
         self.position = 0.0
+        # magnétisme : les bords du clip déplacé collent aux autres clips et à la tête de lecture
+        self.snapping = False
         self.selected = None
         self.zoom = 1.0
         self.offset = 0
@@ -193,7 +196,7 @@ class TimelineView(QWidget):
         if self._drag is None or not self._drag["moved"]:
             return None
         clip = dict(self._drag["clip"])
-        shift = self._drag["shift"]
+        shift = self._snapped_shift(clip, self._drag["shift"], self._drag["edge"])
         end = clip["start"] + clip["duration"]
         if self._drag["edge"] == "start":
             clip["start"] = max(0.0, min(clip["start"] + shift, end - MIN_TRIM))
@@ -203,6 +206,28 @@ class TimelineView(QWidget):
         else:
             clip["start"] = max(0.0, clip["start"] + shift)
         return clip
+
+    def _snapped_shift(self, clip: dict, shift: float, edge: str | None) -> float:
+        if not self.snapping:
+            return shift
+        points = [0.0, self.position]
+        for track in self.tracks:
+            for other in track["clips"]:
+                if other is not self._drag["clip"]:
+                    points += [other["start"], other["start"] + other["duration"]]
+        edges = []
+        if edge != "end":
+            edges.append(clip["start"] + shift)
+        if edge != "start":
+            edges.append(clip["start"] + clip["duration"] + shift)
+        best = None
+        for moved in edges:
+            for point in points:
+                if best is None or abs(point - moved) < abs(best):
+                    best = point - moved
+        if best is not None and abs(best) * self.pixels_per_second() <= SNAP_DISTANCE:
+            return shift + best
+        return shift
 
     def _move_drag(self, pos: QPointF):
         distance = pos.x() - self._drag["from"]

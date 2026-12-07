@@ -796,3 +796,8 @@ QLineEdit#folderEdit {
     font-family: "JetBrains Mono";
     font-size: 12px;
 }
+
+QToolButton#addTrackButton::menu-indicator {
+    image: none;
+    width: 0;
+}

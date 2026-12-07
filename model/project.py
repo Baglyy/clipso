@@ -209,6 +209,22 @@ class Project:
             raise ValueError(f"La piste {track.name} est verrouillée.")
         return track
 
+    def add_track(self, kind: str) -> Track:
+        """Nouvelle piste vide : "overlay" (vidéo ou image), "audio" ou "effect"."""
+        same = [track for track in self.tracks if track.kind == kind or {track.kind, kind} <= {"video", "overlay"}]
+        if kind == "effect":
+            track = Track(f"Effets {len(same) + 1}" if same else "Effets", kind)
+            self.tracks.insert(0, track)
+        elif kind == "audio":
+            track = Track(f"Audio {len(same) + 1}", kind)
+            self.tracks.append(track)
+        else:
+            track = Track(f"Vidéo {len(same) + 1}", "overlay")
+            # au-dessus des autres pistes vidéo, sous les effets et le texte
+            above = [i for i, other in enumerate(self.tracks) if other.kind in ("video", "overlay")]
+            self.tracks.insert(above[0] if above else len(self.tracks), track)
+        return track
+
     def add_text(self, start: float, text: str = "Votre texte") -> Clip:
         track = next((track for track in self.tracks if track.kind == "text"), None)
         if track is None:

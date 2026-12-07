@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PyQt6 import uic
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
-from PyQt6.QtWidgets import QWidget
+from PyQt6.QtWidgets import QMenu, QToolButton, QWidget
 
 from view.editor.timeline.timeline_view import RULER_HEIGHT, TRACK_GAP, TRACK_HEIGHTS
 from view.editor.timeline.track_header import TrackHeader
@@ -17,6 +17,7 @@ ZOOM_STEP = 50
 class TimelinePanel(QWidget):
     track_hidden_toggled = pyqtSignal(int, bool)
     track_locked_toggled = pyqtSignal(int, bool)
+    add_track_requested = pyqtSignal(str)  # "overlay", "audio" ou "effect"
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -33,6 +34,11 @@ class TimelinePanel(QWidget):
         setup_button(self.zoomInButton, "magnifying-glass-plus")
         setup_button(self.fitTimelineButton, "arrows-out-line-horizontal")
         setup_button(self.addTrackButton, "plus", size=14)
+        track_menu = QMenu(self)
+        for label, kind in (("Piste vidéo", "overlay"), ("Piste audio", "audio"), ("Piste d'effets", "effect")):
+            track_menu.addAction(label, lambda kind=kind: self.add_track_requested.emit(kind))
+        self.addTrackButton.setMenu(track_menu)
+        self.addTrackButton.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.selectionIcon.setPixmap(icon("cursor").pixmap(16, 16))
 
         self.magnetButton.setIconSize(QSize(18, 18))
@@ -56,6 +62,7 @@ class TimelinePanel(QWidget):
 
     def _update_magnet_icon(self, checked: bool):
         self.magnetButton.setIcon(icon("magnet", WHITE if checked else INK))
+        self.timelineView.snapping = checked
 
     def _update_keyframes_icon(self, checked: bool):
         self.keyframesButton.setIcon(icon("diamond", WHITE if checked else INK))
