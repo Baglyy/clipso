@@ -356,8 +356,9 @@ def test_preview_follows_settings_and_hidden_track(controller, window, media_fil
 
     editor.propertiesPanel.imagePage.imageXFieldSpin.setValue(5)
     editor.propertiesPanel.imagePage.imageYFieldSpin.setValue(5)
-    qtbot.waitUntil(lambda: preview_pixel(window, 320, 180).red() < 30, timeout=30_000)
-    assert preview_pixel(window, 32, 18).red() > 200
+    # le centre devient noir dès le changement de X : on attend que Y soit pris en compte aussi
+    qtbot.waitUntil(lambda: preview_pixel(window, 32, 18).red() > 200, timeout=30_000)
+    assert preview_pixel(window, 320, 180).red() < 30
 
     controller.set_track_hidden(0, True)
     qtbot.waitUntil(lambda: preview_pixel(window, 32, 18).red() < 30, timeout=30_000)
@@ -533,3 +534,19 @@ def test_edited_project_is_exported(controller, two_videos, tmp_path):
     controller.project.trim_start(two_videos.clips[1], 1.3)
     path = export(controller.project, ExportSettings(tmp_path, "film", resolution=90, fps=10), logger=None)
     assert Media.from_file(path).duration == pytest.approx(2, abs=0.2)
+
+
+def test_playback_controls_sound(controller, window, media_files, qtbot, monkeypatch):
+    monkeypatch.setattr("controller.audio_player.create_sink", lambda: None)
+    controller.new_project()
+    import_files(controller, qtbot, [media_files["video"]])
+    controller.place_media(0)
+    panel = window.editor_page.previewPanel
+    panel.volumeButton.click()
+    assert controller.audio_player.muted
+
+    panel.toggle_play()
+    assert controller.audio_player.playing
+    # arrivé à la fin du montage, tout s'arrête
+    qtbot.waitUntil(lambda: not panel.playing, timeout=10_000)
+    assert not controller.audio_player.playing
