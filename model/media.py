@@ -11,6 +11,8 @@ from moviepy import AudioFileClip, VideoFileClip
 from moviepy.audio.io.readers import FFMPEG_AudioReader
 from PIL import Image
 
+from model.keyframes import codec_keyframes, scene_changes
+
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
 AUDIO_EXTENSIONS = {".wav", ".mp3", ".ogg", ".flac", ".m4a"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
@@ -36,6 +38,9 @@ class Media:
     # forme d'onde, valeurs entre 0 et 1
     peaks: list[float] = field(default_factory=list, repr=False, compare=False)
     max_volume: float = 1.0  # sert à normaliser le son
+    # KeyFrames, en secondes depuis le début du fichier
+    keyframes: list[float] = field(default_factory=list, repr=False, compare=False)
+    scenes: list[float] = field(default_factory=list, repr=False, compare=False)
 
     @property
     def name(self) -> str:
@@ -54,6 +59,8 @@ class Media:
                 media.thumbnail = video_thumbnail(path, media.duration)
                 if media.has_audio:
                     media.peaks, media.max_volume = audio_peaks(path)
+                media.keyframes = codec_keyframes(path)
+                media.scenes = scene_changes(path)
                 return media
             if kind == "audio":
                 with AudioFileClip(str(path)) as clip:
