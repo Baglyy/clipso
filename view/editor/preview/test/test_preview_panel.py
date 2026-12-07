@@ -83,6 +83,12 @@ def test_volume_button_mutes(qtbot, panel):
     assert panel.volumeButton.icon().cacheKey() != unmuted_icon
 
 
+def test_volume_slider_unmutes(panel):
+    panel.volumeButton.setChecked(True)
+    panel.volumeSlider.setValue(30)
+    assert not panel.volumeButton.isChecked()
+
+
 def test_fit_menu_changes_button_text(panel):
     actions = panel.fitPreviewButton.menu().actions()
     assert [action.text() for action in actions] == ["Ajuster", "50 %", "100 %", "200 %"]

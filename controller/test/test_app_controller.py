@@ -408,3 +408,12 @@ def test_playback_controls_sound(controller, window, media_files, qtbot, monkeyp
     # arrivé à la fin du montage, tout s'arrête
     qtbot.waitUntil(lambda: not panel.playing, timeout=10_000)
     assert not controller.audio_player.playing
+
+
+def test_volume_slider_controls_sound(controller, window):
+    panel = window.editor_page.previewPanel
+    assert controller.audio_player.volume == panel.volumeSlider.value() / 100
+    panel.volumeButton.click()
+    panel.volumeSlider.setValue(30)
+    assert controller.audio_player.volume == 0.3
+    assert not controller.audio_player.muted
