@@ -6,12 +6,13 @@ from PyQt6 import uic
 from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtWidgets import QMenu, QWidget
 
+from view.editor.preview.fullscreen_view import FullscreenView
 from view.format import timecode
 from view.theme import WHITE, icon
 from view.ui_helpers import clickable, setup_button
 
-# TODO: 30 ips en dur, à lire depuis le projet
-FPS = 30
+FPS = 30  # avant le chargement d'un projet
+ZOOMS = {"Ajuster": None, "50 %": 0.5, "100 %": 1.0, "200 %": 2.0}
 
 
 class PreviewPanel(QWidget):
@@ -24,6 +25,8 @@ class PreviewPanel(QWidget):
         uic.loadUi(Path(__file__).parent / "preview_panel.ui", self)
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
         self.playing = False
+        self.fps = FPS
+        self.fullscreen = None
 
         setup_button(self.skipStartButton, "skip-back-fill", size=20)
         setup_button(self.previousFrameButton, "caret-left-bold", size=20)
@@ -37,8 +40,8 @@ class PreviewPanel(QWidget):
 
         setup_button(self.fitPreviewButton, "caret-down-bold", size=12)
         fit_menu = QMenu(self)
-        for label in ("Ajuster", "50 %", "100 %", "200 %"):
-            fit_menu.addAction(label, lambda text=label: self.fitPreviewButton.setText(text))
+        for label in ZOOMS:
+            fit_menu.addAction(label, lambda text=label: self.set_zoom(text))
         self.fitPreviewButton.setMenu(fit_menu)
 
         self.volumeButton.setCheckable(True)
@@ -49,8 +52,9 @@ class PreviewPanel(QWidget):
         self.volumeSlider.valueChanged.connect(lambda: self.volumeButton.setChecked(False))
 
         self.playButton.clicked.connect(self.toggle_play)
-        self.previousFrameButton.clicked.connect(lambda: self.step_requested.emit(-1 / FPS))
-        self.nextFrameButton.clicked.connect(lambda: self.step_requested.emit(1 / FPS))
+        self.previousFrameButton.clicked.connect(lambda: self.step_requested.emit(-1 / self.fps))
+        self.nextFrameButton.clicked.connect(lambda: self.step_requested.emit(1 / self.fps))
+        self.fullscreenButton.clicked.connect(self.open_fullscreen)
         self.skipStartButton.clicked.connect(lambda: self.jump_requested.emit("start"))
         self.skipEndButton.clicked.connect(lambda: self.jump_requested.emit("end"))
 
@@ -70,10 +74,32 @@ class PreviewPanel(QWidget):
         """aspect au format « 16:9 »."""
         self.previewInfoLabel.setText(f"{aspect} · {resolution}p · {fps} ips")
         width, height = (int(part) for part in aspect.split(":"))
+        self.fps = fps
         self.videoView.set_aspect(width / height)
+        # taille réelle de l'image du projet, pour le zoom 100 %
+        short = min(width, height)
+        self.videoView.frame_size = (resolution * width / short, resolution * height / short)
+
+    def set_zoom(self, label: str):
+        self.fitPreviewButton.setText(label)
+        self.videoView.set_zoom(ZOOMS[label])
 
     def set_time(self, position: float, duration: float):
-        self.timecodeLabel.setText(f"{timecode(position, FPS)} / {timecode(duration, FPS)}")
+        self.timecodeLabel.setText(f"{timecode(position, self.fps)} / {timecode(duration, self.fps)}")
 
     def show_image(self, image):
         self.videoView.show_image(image)
+        if self.fullscreen is not None:
+            self.fullscreen.videoView.show_image(image)
+
+    def open_fullscreen(self):
+        if self.fullscreen is not None:
+            return
+        self.fullscreen = FullscreenView(self.videoView.aspect, self)
+        self.fullscreen.videoView.show_image(self.videoView._image)
+        self.fullscreen.play_toggled.connect(self.toggle_play)
+        self.fullscreen.closed.connect(self._fullscreen_closed)
+        self.fullscreen.showFullScreen()
+
+    def _fullscreen_closed(self):
+        self.fullscreen = None

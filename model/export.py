@@ -18,8 +18,10 @@ from moviepy import (
     VideoFileClip,
     afx,
 )
+from moviepy.audio.AudioClip import AudioArrayClip
 
-from model.effects import animate_text, apply_blur, apply_effect, apply_filters
+from model.audio_effects import apply_audio_effect
+from model.effects import animate_text, apply_blur, apply_effect, apply_filters, blend
 from model.project import Clip, Project, even
 from model.settings import AudioSettings
 
@@ -37,6 +39,8 @@ TEXT_MARGIN = 0.05
 TEXT_CENTER_Y = 0.76  # comme dans la preview
 SAMPLES = 3
 SAMPLE_DURATION = 1.0
+SOUND_RATE = 44100  # pour les effets de voix
+READ_CHUNK = 441
 
 
 class ExportCancelledError(Exception):
@@ -184,8 +188,14 @@ def build_video(project: Project, size: tuple[int, int], sources: list, with_aud
         for clip in track.clips:
             if clip.kind == "text" and not clip.text.strip():
                 continue
-            if clip.kind != "audio" and not track.hidden:
-                layers.append(_picture(clip, size, reference, sources))
+            if clip.kind == "audio" or track.hidden:
+                continue
+            picture = _picture(clip, size, reference, sources)
+            if clip.kind == "image" and clip.image.blend != "normal":
+                below = CompositeVideoClip(layers, size=size).with_duration(project.duration)
+                layers = [_blended(below, picture, clip, size)]
+            else:
+                layers.append(picture)
 
     video = CompositeVideoClip(layers, size=size).with_duration(project.duration)
     sounds = [build_sound(clip, sources) for clip in audible_clips(project)] if with_audio else []
@@ -205,6 +215,23 @@ def _with_effects(video, clips: list[Clip]):
         return frame
 
     return video.transform(process)
+
+
+def _blended(below, picture, clip: Clip, size: tuple[int, int]):
+    """Image posée avec un mode de fusion : ses couleurs se mélangent à celles des pistes du dessous."""
+    # seule sur un fond transparent : on récupère ses couleurs et sa transparence (opacité, coins de la rotation…)
+    alone = CompositeVideoClip([picture], size=size)
+
+    def process(get_frame, t):
+        frame = get_frame(t)
+        if not clip.start <= t < clip.end:
+            return frame
+        top = alone.get_frame(t)
+        alpha = alone.mask.get_frame(t)[:, :, None]
+        mixed = blend(frame, top, clip.image.blend)
+        return (frame * (1 - alpha) + mixed * alpha).astype("uint8")
+
+    return below.transform(process)
 
 
 def _picture(clip: Clip, size: tuple[int, int], reference: tuple[int, int], sources: list):
@@ -237,7 +264,6 @@ def _picture(clip: Clip, size: tuple[int, int], reference: tuple[int, int], sour
             layer = layer.rotated(-settings.rotation, expand=True)
         if settings.opacity < 100:
             layer = layer.with_opacity(settings.opacity / 100)
-        # TODO: issue « Modes de fusion » : appliquer settings.blend (produit, écran, incrustation)
         position = (size[0] * settings.x / 100 - layer.w / 2, size[1] * settings.y / 100 - layer.h / 2)
 
     if not clip.filters.is_neutral or clip.blur.intensity:
@@ -280,7 +306,19 @@ def build_sound(clip: Clip, sources: list):
     source = AudioFileClip(str(clip.media.path))
     sources.append(source)
     sound = source.subclipped(clip.in_point, clip.in_point + clip.duration)
+    if clip.audio.effect != "none":
+        # l'effet a besoin de tout le son d'un coup (une voix aiguë dépend des sons d'avant et d'après)
+        samples = read_samples(sound, SOUND_RATE)
+        sound = AudioArrayClip(apply_audio_effect(samples, SOUND_RATE, clip.audio.effect), fps=SOUND_RATE)
     return _apply_audio(sound, clip.audio, clip.media.max_volume, clip.duration).with_start(clip.start)
+
+
+def read_samples(sound, rate: int) -> np.ndarray:
+    """Tout le son en tableau (échantillons, canaux). Par petits morceaux : moviepy échoue
+    si on lit d'un coup plus de la moitié d'un fichier court (bruitages)."""
+    times = np.arange(int(sound.duration * rate)) / rate
+    pieces = [sound.get_frame(times[start : start + READ_CHUNK]) for start in range(0, len(times), READ_CHUNK)]
+    return np.concatenate(pieces) if pieces else np.zeros((0, 2))
 
 
 def _apply_audio(sound, settings: AudioSettings, max_volume: float, duration: float):

@@ -7,6 +7,7 @@ from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QCursor, QImage, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QLabel, QLineEdit, QMenu, QToolButton, QVBoxLayout, QWidget
 
+from view.dialogs.help_dialog import show_help
 from view.home.recent_project_item import RecentProjectItem
 from view.theme import ASSETS, INK, MUTED, WHITE, icon
 from view.ui_helpers import clickable, setup_button
@@ -47,7 +48,10 @@ class HomePage(QWidget):
 
     def _setup_icons(self):
         setup_button(self.helpButton, "question", size=22)
+        self.helpButton.clicked.connect(lambda: show_help(self))
         setup_button(self.settingsButton, "gear-six", size=22)
+        # pas encore de réglages à proposer : le bouton reste caché
+        self.settingsButton.hide()
         self.newProjectIconLabel.setPixmap(icon("plus-bold", WHITE).pixmap(22, 22))
 
         setup_button(self.createProjectButton, "caret-double-right-bold", color=WHITE)

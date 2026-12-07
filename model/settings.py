@@ -51,6 +51,7 @@ class AudioSettings:
     fade_out: float = 0.0
     muted: bool = False
     normalize: bool = False
+    effect: str = "none"  # une des clés de AUDIO_EFFECTS (model/audio_effects.py)
 
 
 @dataclass

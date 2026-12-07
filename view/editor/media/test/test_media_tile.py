@@ -167,7 +167,7 @@ def test_media_drag_data(media_tile):
     from view.editor.media.media_tile import MEDIA_MIME_TYPE
 
     media_tile.media["index"] = 3
-    assert bytes(media_tile.mime_data().data(MEDIA_MIME_TYPE)).decode() == "3"
+    assert bytes(media_tile.mime_data().data(MEDIA_MIME_TYPE)).decode().split(":")[0] == "3"
 
 
 def test_long_name_is_shortened_not_widened(qtbot, video_media):

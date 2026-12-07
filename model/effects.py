@@ -259,3 +259,17 @@ def _landscape(width: int, height: int) -> np.ndarray:
         for column, start in enumerate(hill):
             image[start:, column] = color
     return image
+
+
+def blend(below: np.ndarray, top: np.ndarray, mode: str) -> np.ndarray:
+    """Modes de fusion classiques : produit (assombrit), écran (éclaircit), incrustation (contraste)."""
+    a, b = below.astype(np.float32) / 255, top.astype(np.float32) / 255
+    if mode == "multiply":
+        result = a * b
+    elif mode == "screen":
+        result = 1 - (1 - a) * (1 - b)
+    elif mode == "overlay":
+        result = np.where(a < 0.5, 2 * a * b, 1 - 2 * (1 - a) * (1 - b))
+    else:
+        result = b
+    return result * 255

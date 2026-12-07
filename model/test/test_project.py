@@ -429,3 +429,29 @@ def test_cut_flash_keeps_fades_at_the_ends():
     flash = project.add_effect("flash", 0)
     right = project.cut(flash, 0.4)
     assert (flash.effect.fade_out, right.effect.fade_in) == (0, 0)
+
+
+def test_add_tracks_in_the_right_place():
+    project = Project()
+    project.add_text(0)
+    video = project.add_track("overlay")
+    audio = project.add_track("audio")
+    effect = project.add_track("effect")
+    assert [track.name for track in project.tracks] == [
+        "Effets",
+        "Texte",
+        "Vidéo 3",
+        "Vidéo 2",
+        "Vidéo 1",
+        "Audio 1",
+        "Audio 2",
+    ]
+    assert (video.kind, audio.kind, effect.kind) == ("overlay", "audio", "effect")
+    assert project.add_track("effect").name == "Effets 2"
+
+
+def test_new_video_track_accepts_media():
+    project = Project()
+    track = project.add_track("overlay")
+    clip = project.place(media("video", 2), track)
+    assert track.clips == [clip]

@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import QWidget
 
 from view.format import percent
 from view.painting import striped_pixmap
-from view.ui_helpers import bind_value_label
+from view.ui_helpers import bind_value_label, clickable
 
 BLEND_MODES = ["Fusion : Normal", "Fusion : Produit", "Fusion : Écran", "Fusion : Incrustation"]
 BLEND_VALUES = ["normal", "multiply", "screen", "overlay"]
@@ -17,6 +17,7 @@ BLEND_VALUES = ["normal", "multiply", "screen", "overlay"]
 
 class ImagePage(QWidget):
     changed = pyqtSignal()
+    replace_requested = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -37,6 +38,8 @@ class ImagePage(QWidget):
         ):
             widget.valueChanged.connect(self.changed)
         self.blendCombo.currentIndexChanged.connect(self.changed)
+        clickable(self.replaceImageButton)
+        self.replaceImageButton.clicked.connect(self.replace_requested)
 
     def set_image(self, name: str, info: str, thumbnail: QImage | None):
         self.imageNameLabel.setText(name)

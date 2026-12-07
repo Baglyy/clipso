@@ -7,6 +7,7 @@ from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon, QKeySequence, QShortcut
 from PyQt6.QtWidgets import QMenu, QWidget
 
+from view.dialogs.help_dialog import show_help
 from view.editor.preview.preview_panel import FPS
 from view.theme import ASSETS, WHITE, icon
 from view.ui_helpers import clickable, setup_button
@@ -24,6 +25,9 @@ class EditorPage(QWidget):
     position_shown = pyqtSignal(float)
     cut_requested = pyqtSignal()
     delete_requested = pyqtSignal()
+    undo_requested = pyqtSignal()
+    redo_requested = pyqtSignal()
+    rename_requested = pyqtSignal()
     # aussi émis quand on saute ailleurs pendant la lecture
     playback_started = pyqtSignal(float)
     playback_stopped = pyqtSignal()
@@ -54,6 +58,11 @@ class EditorPage(QWidget):
         self.timeline.clip_selected.connect(self._on_clip_selected)
         self.timelinePanel.cutButton.clicked.connect(self.cut_requested)
         self.timelinePanel.deleteButton.clicked.connect(self.delete_requested)
+        for button in (self.undoButton, self.timelinePanel.timelineUndoButton):
+            button.clicked.connect(self.undo_requested)
+        for button in (self.redoButton, self.timelinePanel.timelineRedoButton):
+            button.clicked.connect(self.redo_requested)
+        self.set_history(False, False)
 
     @property
     def timeline(self):
@@ -69,9 +78,11 @@ class EditorPage(QWidget):
         self.projectIconLabel.setPixmap(icon("film-strip").pixmap(18, 18))
         self.renameProjectButton.setIcon(icon("pencil-simple"))
         clickable(self.renameProjectButton)
+        self.renameProjectButton.clicked.connect(self.rename_requested)
         setup_button(self.undoButton, "arrow-counter-clockwise", size=22)
         setup_button(self.redoButton, "arrow-clockwise", size=22)
         setup_button(self.helpButton, "question", size=22)
+        self.helpButton.clicked.connect(lambda: show_help(self))
 
         setup_button(self.exportButton, "caret-double-right-bold", color=WHITE)
         # icône à droite du texte
@@ -80,7 +91,6 @@ class EditorPage(QWidget):
 
     def _setup_menus(self):
         zoom = self.timelinePanel
-        # TODO: les entrées sans action (None) attendent le controller (Annuler / Rétablir)
         menus = {
             self.fileMenuButton: [
                 ("Nouveau projet", Key.New, self.new_requested.emit),
@@ -93,8 +103,8 @@ class EditorPage(QWidget):
                 ("Retour à l'accueil", None, self.home_requested.emit),
             ],
             self.editMenuButton: [
-                ("Annuler", Key.Undo, None),
-                ("Rétablir", Key.Redo, None),
+                ("Annuler", Key.Undo, self.undo_requested.emit),
+                ("Rétablir", Key.Redo, self.redo_requested.emit),
                 None,
                 ("Couper le clip", "C", self.cut_requested.emit),
                 ("Supprimer le clip", Key.Delete, self.delete_requested.emit),
@@ -105,6 +115,7 @@ class EditorPage(QWidget):
                 ("Ajuster la timeline", "Shift+Z", zoom.fitTimelineButton.click),
             ],
         }
+        self.menu_actions = {}
         for button, entries in menus.items():
             menu = QMenu(self)
             for entry in entries:
@@ -113,6 +124,7 @@ class EditorPage(QWidget):
                     continue
                 label, shortcut, callback = entry
                 action = menu.addAction(label)
+                self.menu_actions[label] = action
                 if shortcut is not None:
                     if isinstance(shortcut, Key):
                         # raccourci standard : toutes ses variantes (Rétablir = Ctrl+Y et Ctrl+Maj+Z)
@@ -125,6 +137,12 @@ class EditorPage(QWidget):
                     action.triggered.connect(callback)
             button.setMenu(menu)
             clickable(button)
+
+    def set_history(self, can_undo: bool, can_redo: bool):
+        for widget in (self.undoButton, self.timelinePanel.timelineUndoButton, self.menu_actions["Annuler"]):
+            widget.setEnabled(can_undo)
+        for widget in (self.redoButton, self.timelinePanel.timelineRedoButton, self.menu_actions["Rétablir"]):
+            widget.setEnabled(can_redo)
 
     def set_save_status(self, text: str):
         """Texte à côté du nom du projet, par exemple « enregistré à 14:32 »."""
