@@ -18,6 +18,8 @@ class EditorPage(QWidget):
     home_requested = pyqtSignal()
     export_requested = pyqtSignal()
     position_shown = pyqtSignal(float)
+    cut_requested = pyqtSignal()
+    delete_requested = pyqtSignal()
 
     def __init__(self):
         super().__init__()
@@ -42,6 +44,8 @@ class EditorPage(QWidget):
         self.previewPanel.jump_requested.connect(lambda where: self.seek(0 if where == "start" else self.duration))
         self.timeline.position_changed.connect(self._show_position)
         self.timeline.clip_selected.connect(self._on_clip_selected)
+        self.timelinePanel.cutButton.clicked.connect(self.cut_requested)
+        self.timelinePanel.deleteButton.clicked.connect(self.delete_requested)
 
     @property
     def timeline(self):
@@ -82,8 +86,8 @@ class EditorPage(QWidget):
                 ("Annuler", Key.Undo, None),
                 ("Rétablir", Key.Redo, None),
                 None,
-                ("Couper le clip", "C", None),
-                ("Supprimer le clip", Key.Delete, None),
+                ("Couper le clip", "C", self.cut_requested.emit),
+                ("Supprimer le clip", Key.Delete, self.delete_requested.emit),
             ],
             self.viewMenuButton: [
                 ("Zoom avant", Key.ZoomIn, zoom.zoomInButton.click),
@@ -124,6 +128,11 @@ class EditorPage(QWidget):
         self.timeline.select(track, clip)
         if tab:
             self.propertiesPanel.show_clip(track, clip, tab)
+
+    def clear_selection(self):
+        self.timeline.clear_selection()
+        self.timelinePanel.timelineSelectionLabel.setText("Aucun clip sélectionné")
+        self.propertiesPanel.show_nothing()
 
     def seek(self, seconds: float):
         self.timeline.set_position(seconds)

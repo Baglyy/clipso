@@ -248,3 +248,26 @@ def test_paint_event_does_not_crash(loaded_page, qtbot):
     qtbot.waitExposed(loaded_page)
     # update() au lieu de repaint() pour respecter le pipeline OpenGL de previewPanel
     loaded_page.update()
+
+
+def test_edit_menu_clip_actions(page, qtbot):
+    actions = {action.text(): action for action in page.editMenuButton.menu().actions()}
+    with qtbot.waitSignal(page.cut_requested):
+        actions["Couper le clip"].trigger()
+    with qtbot.waitSignal(page.delete_requested):
+        actions["Supprimer le clip"].trigger()
+
+
+def test_timeline_buttons_cut_and_delete(page, qtbot):
+    with qtbot.waitSignal(page.cut_requested):
+        page.timelinePanel.cutButton.click()
+    with qtbot.waitSignal(page.delete_requested):
+        page.timelinePanel.deleteButton.click()
+
+
+def test_clear_selection(loaded_page, project_data):
+    loaded_page.select_clip(project_data["tracks"][0]["clips"][0])
+    loaded_page.clear_selection()
+    assert loaded_page.timeline.selected is None
+    assert loaded_page.timelinePanel.timelineSelectionLabel.text() == "Aucun clip sélectionné"
+    assert loaded_page.propertiesPanel.selectionNameLabel.text() == "Aucun clip sélectionné"
