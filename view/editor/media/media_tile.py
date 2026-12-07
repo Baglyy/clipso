@@ -1,6 +1,6 @@
 """Vignette d'un média dans le panneau Médias."""
 
-from PyQt6.QtCore import QMimeData, QRectF, Qt, pyqtSignal
+from PyQt6.QtCore import QMimeData, QRectF, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QDrag, QFont, QPainter
 from PyQt6.QtWidgets import QApplication, QFrame, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
@@ -8,6 +8,23 @@ from view.painting import draw_image, draw_stripes, draw_waveform
 from view.theme import CLIP_COLORS, KIND_ICONS, WHITE, icon
 
 MEDIA_MIME_TYPE = "application/x-clipso-media"
+
+
+class ElidedLabel(QLabel):
+    """Texte sur une ligne, raccourci avec « … » s'il est trop long.
+    Un QLabel normal s'élargit pour tout afficher, et pousse la grille hors du panneau."""
+
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.full_text = text
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.setText(self.fontMetrics().elidedText(self.full_text, Qt.TextElideMode.ElideMiddle, self.width()))
 
 
 class MediaThumbnail(QWidget):
@@ -75,7 +92,8 @@ class MediaTile(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(5)
         layout.addWidget(MediaThumbnail(media))
-        name = QLabel(media["name"])
+        # ElidedLabel : un nom long ne doit pas élargir la vignette
+        name = ElidedLabel(media["name"])
         name.setObjectName("mediaName")
         layout.addWidget(name)
 
