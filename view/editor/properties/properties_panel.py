@@ -29,7 +29,7 @@ AVAILABLE_TABS = {
     "image": {"image", "filters", "blur"},
     "video": {"filters", "blur", "audio"},
     "audio": {"audio"},
-    "effect": {"effect", "filters", "blur"},
+    "effect": {"effect"},
 }
 DEFAULT_TAB = {"text": "text", "image": "image", "video": "filters", "audio": "audio", "effect": "effect"}
 
@@ -50,10 +50,10 @@ EMPTY_STATES = {
     "filters": (
         "sliders-horizontal",
         "Filtres indisponibles",
-        "Les filtres couleur s'appliquent aux vidéos, aux images et aux effets.",
+        "Les filtres couleur s'appliquent aux vidéos et aux images.",
         None,
     ),
-    "blur": ("drop", "Flou indisponible", "Le flou s'applique aux vidéos, aux images et aux effets.", None),
+    "blur": ("drop", "Flou indisponible", "Le flou s'applique aux vidéos et aux images.", None),
     "audio": (
         "waveform",
         "Pas de son sur ce clip",
@@ -63,8 +63,8 @@ EMPTY_STATES = {
     "effect": (
         "sparkle",
         "Pas d'effet sur ce clip",
-        "Ajoutez un effet pour faire un fondu au noir, une vignette ou un tremblement sur tout le montage.",
-        "Ajouter un effet",
+        "Glissez un effet de la bibliothèque sur la timeline : il s'applique à toutes les pistes du dessous.",
+        "Voir les effets",
     ),
 }
 

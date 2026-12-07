@@ -8,6 +8,7 @@ from view.painting import draw_image, draw_stripes, draw_waveform
 from view.theme import CLIP_COLORS, KIND_ICONS, WHITE, icon
 
 MEDIA_MIME_TYPE = "application/x-clipso-media"
+EFFECT_MIME_TYPE = "application/x-clipso-effect"
 
 
 class MediaThumbnail(QWidget):
@@ -90,9 +91,7 @@ class MediaTile(QFrame):
             return
         self._press_position = None
         drag = QDrag(self)
-        mime = QMimeData()
-        mime.setData(MEDIA_MIME_TYPE, str(self.media["index"]).encode())
-        drag.setMimeData(mime)
+        drag.setMimeData(self.mime_data())
         drag.setPixmap(self.grab().scaledToWidth(90, Qt.TransformationMode.SmoothTransformation))
         drag.exec(Qt.DropAction.CopyAction)
 
@@ -101,3 +100,22 @@ class MediaTile(QFrame):
 
     def mouseDoubleClickEvent(self, event):
         self.activated.emit(self.media["index"])
+
+    def mime_data(self) -> QMimeData:
+        mime = QMimeData()
+        mime.setData(MEDIA_MIME_TYPE, str(self.media["index"]).encode())
+        return mime
+
+
+class EffectTile(MediaTile):
+    """Effet de la bibliothèque : effect = {"key", "name", "kind": "effect", "thumbnail"}."""
+
+    effect_activated = pyqtSignal(str)
+
+    def mouseDoubleClickEvent(self, event):
+        self.effect_activated.emit(self.media["key"])
+
+    def mime_data(self) -> QMimeData:
+        mime = QMimeData()
+        mime.setData(EFFECT_MIME_TYPE, self.media["key"].encode())
+        return mime

@@ -4,7 +4,7 @@ from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QImage, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
-from view.editor.media.media_tile import MEDIA_MIME_TYPE
+from view.editor.media.media_tile import EFFECT_MIME_TYPE, MEDIA_MIME_TYPE
 from view.format import mm_ss, seconds_text
 from view.painting import draw_waveform
 from view.theme import CLIP_COLORS, GREEN, INK, KIND_ICONS, MUTED, ROW, WHITE, icon, mix
@@ -30,6 +30,7 @@ class TimelineView(QWidget):
     clip_selected = pyqtSignal(dict, dict)
     content_width_changed = pyqtSignal(int)
     media_dropped = pyqtSignal(int, int, float)  # média, piste, secondes
+    effect_dropped = pyqtSignal(str, float)  # effet, secondes (la piste est choisie par le projet)
     clip_moved = pyqtSignal(dict, int, float)  # clip, piste, secondes
     clip_trimmed = pyqtSignal(dict, str, float)  # clip, "start" ou "end", secondes
 
@@ -201,13 +202,15 @@ class TimelineView(QWidget):
         return None, None, None
 
     def dragEnterEvent(self, event):
-        if event.mimeData().hasFormat(MEDIA_MIME_TYPE):
+        if event.mimeData().hasFormat(MEDIA_MIME_TYPE) or event.mimeData().hasFormat(EFFECT_MIME_TYPE):
             event.acceptProposedAction()
 
     def dragMoveEvent(self, event):
         index = self._track_index_at(event.position().y())
-        if index != self._drop_track:
-            self._drop_track = index
+        # un effet va toujours sur une piste Effets : on ne surligne pas la piste survolée
+        highlighted = None if event.mimeData().hasFormat(EFFECT_MIME_TYPE) else index
+        if highlighted != self._drop_track:
+            self._drop_track = highlighted
             self.update()
         if index is None:
             event.ignore()
@@ -224,9 +227,13 @@ class TimelineView(QWidget):
         index = self._track_index_at(event.position().y())
         if index is None:
             return
-        media_index = int(bytes(event.mimeData().data(MEDIA_MIME_TYPE)).decode())
+        seconds = max(0.0, self.seconds_for(event.position().x()))
         event.acceptProposedAction()
-        self.media_dropped.emit(media_index, index, max(0.0, self.seconds_for(event.position().x())))
+        mime = event.mimeData()
+        if mime.hasFormat(EFFECT_MIME_TYPE):
+            self.effect_dropped.emit(bytes(mime.data(EFFECT_MIME_TYPE)).decode(), seconds)
+        else:
+            self.media_dropped.emit(int(bytes(mime.data(MEDIA_MIME_TYPE)).decode()), index, seconds)
 
     def _track_index_at(self, y: float) -> int | None:
         for index, (_, row) in enumerate(self.track_rects()):

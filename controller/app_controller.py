@@ -9,13 +9,13 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from controller.audio_player import AudioPlayer
 from controller.workers import EstimateWorker, ExportWorker, ImportWorker, PreviewWorker
-from model.effects import PRESET_NAMES
+from model.effects import EFFECTS, TIMED_EFFECTS, effect_thumbnail
 from model.export import ExportSettings, image_box, preview_frame
 from model.media import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from model.project import Project
 from model.settings import AudioSettings, Blur, Effect, Filters, ImageSettings, TextStyle
 from view.dialogs.export_dialog import ExportDialog
-from view.format import mm_ss
+from view.format import mm_ss, percent, seconds_text
 from view.main_window import MainWindow
 
 EXTENSIONS = sorted(VIDEO_EXTENSIONS | AUDIO_EXTENSIONS | IMAGE_EXTENSIONS)
@@ -61,9 +61,18 @@ class AppController:
         self.editor.cut_requested.connect(self.cut_clip)
         self.editor.delete_requested.connect(self.delete_clip)
         self.editor.timelinePanel.addTextButton.clicked.connect(self.add_text)
-        self.editor.timelinePanel.addEffectButton.clicked.connect(self.add_effect)
+        self.editor.mediaPanel.effect_activated.connect(
+            lambda kind: self.place_effect(kind, self.editor.timeline.position)
+        )
+        self.editor.timeline.effect_dropped.connect(self.place_effect)
         self.editor.propertiesPanel.add_requested.connect(
-            lambda tab: self.add_effect() if tab == "effect" else self.add_text()
+            lambda tab: self.editor.mediaPanel.show_effects() if tab == "effect" else self.add_text()
+        )
+        self.editor.mediaPanel.set_effects(
+            [
+                {"key": key, "name": name, "kind": "effect", "thumbnail": to_qimage(effect_thumbnail(key))}
+                for key, name in EFFECTS.items()
+            ]
         )
         self.editor.timelinePanel.track_hidden_toggled.connect(self.set_track_hidden)
         self.editor.timelinePanel.track_locked_toggled.connect(self.set_track_locked)
@@ -225,12 +234,8 @@ class AppController:
         text_edit.setFocus()
         text_edit.selectAll()
 
-    def add_effect(self):
-        try:
-            self.selected_clip = self.project.add_effect(self.editor.timeline.position)
-        except ValueError as error:
-            QMessageBox.warning(self.window, "Timeline", str(error))
-            return
+    def place_effect(self, kind: str, start: float):
+        self.selected_clip = self.project.add_effect(kind, start)
         self.refresh()
 
     def set_track_hidden(self, index: int, hidden: bool):
@@ -457,22 +462,12 @@ def to_qimage(frame) -> QImage | None:
 
 
 def effect_summary(clip) -> str:
-    """Ce que fait un clip d'effet, affiché dans la timeline."""
+    """Réglage d'un clip d'effet, affiché dans la timeline."""
     effect = clip.effect
-    parts = []
-    if clip.filters.preset != "original":
-        parts.append(PRESET_NAMES[clip.filters.preset])
-    elif not clip.filters.is_neutral:
-        parts.append("Couleurs")
-    if clip.blur.intensity:
-        parts.append("Flou")
-    if effect.fade_in or effect.fade_out:
-        parts.append("Fondu au noir")
-    if effect.vignette:
-        parts.append("Vignette")
-    if effect.shake:
-        parts.append("Tremblement")
-    return " · ".join(parts) or "Aucun réglage"
+    if effect.kind in TIMED_EFFECTS:
+        start, end = ("Entrée", "Sortie") if effect.kind == "fade" else ("Montée", "Descente")
+        return f"{start} {seconds_text(effect.fade_in)} · {end} {seconds_text(effect.fade_out)}"
+    return f"Intensité {percent(effect.intensity)}"
 
 
 def clip_peaks(clip) -> list[float]:

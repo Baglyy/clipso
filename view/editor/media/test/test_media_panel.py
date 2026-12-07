@@ -47,6 +47,7 @@ def test_initial_state(panel):
         panel.filterVideoButton: "video",
         panel.filterAudioButton: "audio",
         panel.filterImageButton: "image",
+        panel.filterEffectButton: "effect",
     }
     assert panel._filters == expected_filters
 
@@ -172,3 +173,34 @@ def test_tile_double_click_is_forwarded(panel, sample_media, qtbot):
     with qtbot.waitSignal(panel.media_activated) as blocker:
         panel.tiles[2].activated.emit(2)
     assert blocker.args == [2]
+
+
+EFFECTS = [
+    {"key": "zoom", "name": "Zoom avant", "kind": "effect", "thumbnail": None},
+    {"key": "glitch", "name": "Glitch", "kind": "effect", "thumbnail": None},
+]
+
+
+def test_effects_only_in_effect_filter(panel, sample_media):
+    panel.set_media(sample_media)
+    panel.set_effects([dict(effect) for effect in EFFECTS])
+    assert all(tile.isHidden() for tile in panel.effect_tiles)
+    panel.show_effects()
+    assert panel.filterEffectButton.isChecked()
+    assert [tile.media["name"] for tile in panel.effect_tiles if not tile.isHidden()] == ["Zoom avant", "Glitch"]
+    assert all(tile.isHidden() for tile in panel.tiles)
+
+
+def test_effect_double_click_is_forwarded(panel, qtbot):
+    panel.set_effects([dict(effect) for effect in EFFECTS])
+    with qtbot.waitSignal(panel.effect_activated) as blocker:
+        qtbot.mouseDClick(panel.effect_tiles[1], Qt.MouseButton.LeftButton)
+    assert blocker.args == ["glitch"]
+
+
+def test_effect_tile_drag_data(panel):
+    from view.editor.media.media_tile import EFFECT_MIME_TYPE
+
+    panel.set_effects([dict(effect) for effect in EFFECTS])
+    mime = panel.effect_tiles[0].mime_data()
+    assert bytes(mime.data(EFFECT_MIME_TYPE)).decode() == "zoom"

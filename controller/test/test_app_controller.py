@@ -3,10 +3,10 @@ from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
-from controller.app_controller import AppController, clip_peaks, effect_summary, to_qimage
+from controller.app_controller import AppController, clip_peaks, to_qimage
 from model.export import ExportSettings, export
 from model.media import Media
-from model.project import Clip, Project
+from model.project import Clip
 from view.dialogs.export_dialog import ExportDialog
 from view.main_window import MainWindow
 
@@ -224,58 +224,72 @@ def test_add_text_on_locked_track(controller, window, messages):
     assert "verrouillée" in messages[0][1]
 
 
-def test_add_effect_from_timeline(controller, window, media_files, qtbot):
+def test_effect_library_is_filled(controller, window):
+    tiles = window.editor_page.mediaPanel.effect_tiles
+    assert [tile.media["name"] for tile in tiles][:2] == ["Fondu au noir", "Flash blanc"]
+    assert len(tiles) == 7
+    assert all(not tile.media["thumbnail"].isNull() for tile in tiles)
+
+
+def test_double_click_effect_adds_it_at_playhead(controller, window, media_files, qtbot):
     controller.new_project()
     import_files(controller, qtbot, [media_files["video"]])
     controller.place_media(0)
     editor = window.editor_page
     editor.seek(0.5)
-    editor.timelinePanel.addEffectButton.click()
+    editor.mediaPanel.effect_activated.emit("vignette")
 
     effect = controller.project.tracks[0].clips[0]
-    assert (effect.kind, effect.start) == ("effect", 0.5)
+    assert (effect.kind, effect.name, effect.start) == ("effect", "Vignette", 0.5)
     assert controller.selected_clip is effect
-    assert view_clips(window)["effect"] == ["Effet"]
+    assert view_clips(window)["effect"] == ["Vignette"]
     assert editor.propertiesPanel.propertyStack.currentWidget() is editor.propertiesPanel.effectPage
 
 
-def test_add_effect_from_properties(controller, window):
+def test_dropped_effect_goes_on_effect_tracks(controller, window):
+    controller.new_project()
+    timeline = window.editor_page.timeline
+    timeline.effect_dropped.emit("glitch", 1.0)
+    timeline.effect_dropped.emit("fade", 2.0)
+    assert [track["name"] for track in timeline.tracks][:2] == ["Effets 2", "Effets"]
+    assert timeline.tracks[0]["clips"][0]["text"] == "Entrée 1,0 s · Sortie 1,0 s"
+
+
+def test_empty_effect_tab_opens_library(controller, window):
     controller.new_project()
     panel = window.editor_page.propertiesPanel
     panel.effectTabButton.click()
     panel.emptyActionButton.click()
-    assert controller.project.tracks[0].kind == "effect"
-
-
-def test_add_effect_on_locked_track(controller, messages):
-    controller.new_project()
-    controller.add_effect()
-    controller.project.tracks[0].locked = True
-    controller.add_effect()
-    assert len(controller.project.tracks[0].clips) == 1
-    assert "verrouillée" in messages[0][1]
+    assert window.editor_page.mediaPanel.filterEffectButton.isChecked()
 
 
 def test_effect_settings_update_clip_and_summary(controller, window):
     controller.new_project()
-    controller.add_effect()
-    panel = window.editor_page.propertiesPanel
+    controller.place_effect("vignette", 0)
+    page = window.editor_page.propertiesPanel.effectPage
     timeline = window.editor_page.timeline
-    assert timeline.tracks[0]["clips"][0]["text"] == "Aucun réglage"
-    panel.effectPage.fadeOutSlider.setValue(10)
-    panel.effectPage.vignetteSlider.setValue(30)
-    panel.filtersPage.presetMonoButton.click()
-    effect = controller.project.tracks[0].clips[0]
-    assert (effect.effect.fade_out, effect.effect.vignette, effect.filters.preset) == (1, 30, "mono")
-    assert timeline.tracks[0]["clips"][0]["text"] == "N&B · Fondu au noir · Vignette"
+    assert page.intensityCard.isVisibleTo(page)
+    assert timeline.tracks[0]["clips"][0]["text"] == "Intensité 100 %"
+    page.intensitySlider.setValue(30)
+    effect = controller.project.tracks[0].clips[0].effect
+    assert (effect.kind, effect.intensity) == ("vignette", 30)
+    assert timeline.tracks[0]["clips"][0]["text"] == "Intensité 30 %"
 
 
-def test_effect_summary():
-    clip = Project().add_effect(0)
-    clip.filters.brightness = 10
-    clip.blur.intensity = 20
-    clip.effect.shake = 5
-    assert effect_summary(clip) == "Couleurs · Flou · Tremblement"
+def test_flash_summary(controller, window):
+    controller.new_project()
+    controller.place_effect("flash", 0)
+    assert window.editor_page.timeline.tracks[0]["clips"][0]["text"] == "Montée 0,5 s · Descente 0,5 s"
+    assert window.editor_page.propertiesPanel.effectPage.fadeInLabel.text() == "Montée"
+
+
+def test_selecting_fade_shows_durations(controller, window):
+    controller.new_project()
+    controller.place_effect("fade", 0)
+    page = window.editor_page.propertiesPanel.effectPage
+    assert page.fadeCard.isVisibleTo(page) and not page.intensityCard.isVisibleTo(page)
+    page.fadeOutSlider.setValue(25)
+    assert controller.project.tracks[0].clips[0].effect.fade_out == 2.5
 
 
 def test_settings_without_selection_are_ignored(controller):

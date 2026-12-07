@@ -125,10 +125,10 @@ def test_show_clip_after_nothing(panel):
     assert panel.propertyStack.currentIndex() == TABS.index("audio")
 
 
-def test_effect_clip_has_filters_and_blur(qtbot, panel):
+def test_effect_clip_only_has_effect_tab(qtbot, panel):
     panel.show_clip(TRACK, clip("effect"))
     qtbot.mouseClick(panel.filtersTabButton, Qt.MouseButton.LeftButton)
-    assert panel.propertyStack.currentIndex() == TABS.index("filters")
+    assert panel.propertyStack.currentIndex() == EMPTY_PAGE
 
 
 @pytest.mark.parametrize(("tab", "kind"), [("text", "audio"), ("effect", "video")])
@@ -138,3 +138,9 @@ def test_empty_tab_button_asks_to_add(qtbot, panel, tab, kind):
     with qtbot.waitSignal(panel.add_requested) as blocker:
         panel.emptyActionButton.click()
     assert blocker.args == [tab]
+
+
+def test_empty_effect_tab_points_to_library(qtbot, panel):
+    panel.show_clip(TRACK, clip("video"))
+    qtbot.mouseClick(panel.effectTabButton, Qt.MouseButton.LeftButton)
+    assert panel.emptyActionButton.text() == "Voir les effets"

@@ -161,3 +161,10 @@ def test_audio_peaks_are_drawn(qtbot, audio_media):
     qtbot.addWidget(thumbnail)
     thumbnail.resize(120, 66)
     thumbnail.grab()
+
+
+def test_media_drag_data(media_tile):
+    from view.editor.media.media_tile import MEDIA_MIME_TYPE
+
+    media_tile.media["index"] = 3
+    assert bytes(media_tile.mime_data().data(MEDIA_MIME_TYPE)).decode() == "3"
