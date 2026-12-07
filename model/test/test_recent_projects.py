@@ -32,6 +32,8 @@ def test_same_file_written_differently(tmp_path):
 def test_remove(tmp_path):
     projects = RecentProjects(tmp_path / "recents.json")
     projects.add(recent(tmp_path / "a.json"))
+    assert projects.contains(str(tmp_path / "a.json"))
+    assert not projects.contains(str(tmp_path / "b.json"))
     projects.remove(str(tmp_path / "a.json"))
     assert RecentProjects(tmp_path / "recents.json").projects == []
 

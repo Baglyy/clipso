@@ -3,40 +3,12 @@ from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
-from controller.app_controller import AppController, clip_peaks, to_qimage
+from controller.app_controller import clip_peaks, to_qimage
+from controller.test.conftest import import_files
 from model.export import ExportSettings, export
 from model.media import Media
 from model.project import Clip
 from view.dialogs.export_dialog import ExportDialog
-from view.main_window import MainWindow
-
-
-@pytest.fixture
-def window(qtbot):
-    win = MainWindow()
-    qtbot.addWidget(win)
-    return win
-
-
-@pytest.fixture
-def controller(window):
-    app_controller = AppController(window)
-    yield app_controller
-    app_controller.close()
-
-
-@pytest.fixture
-def messages(monkeypatch):
-    shown = []
-    monkeypatch.setattr(QMessageBox, "information", lambda parent, title, text: shown.append(("information", text)))
-    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, text: shown.append(("warning", text)))
-    return shown
-
-
-def import_files(controller, qtbot, paths):
-    controller.add_media([str(path) for path in paths])
-    if controller.import_worker is not None:
-        qtbot.waitUntil(lambda: controller.import_worker is None, timeout=30_000)
 
 
 def view_clips(window):

@@ -40,6 +40,9 @@ class RecentProjects:
         del self.projects[MAX_PROJECTS:]
         self._save()
 
+    def contains(self, path: str) -> bool:
+        return any(_same(other.path, path) for other in self.projects)
+
     def remove(self, path: str):
         self.projects = [other for other in self.projects if not _same(other.path, path)]
         self._save()

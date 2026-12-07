@@ -17,6 +17,8 @@ def load_style(app: QApplication):
 
 def main():
     app = QApplication(sys.argv)
+    # sert aussi à choisir le dossier où Clipso garde ses réglages (liste des projets récents)
+    app.setApplicationName("Clipso")
     load_style(app)
     window = MainWindow()
     # on garde une référence, sinon Python supprime le controller
