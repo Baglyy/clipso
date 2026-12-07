@@ -168,3 +168,19 @@ def test_media_drag_data(media_tile):
 
     media_tile.media["index"] = 3
     assert bytes(media_tile.mime_data().data(MEDIA_MIME_TYPE)).decode() == "3"
+
+
+def test_long_name_is_shortened_not_widened(qtbot, video_media):
+    video_media["name"] = "Vacances à Biarritz - la plage au coucher du soleil.mp4"
+    tile = MediaTile(video_media)
+    qtbot.addWidget(tile)
+    tile.resize(110, 100)
+    tile.show()
+    label = tile.findChild(QLabel, "mediaName")
+    assert tile.minimumSizeHint().width() < 110
+    assert label.text().startswith("Vacances") and label.text().endswith(".mp4") and "…" in label.text()
+    assert label.full_text == video_media["name"]
+    assert tile.toolTip() == video_media["name"]
+
+    tile.resize(600, 100)
+    assert label.text() == video_media["name"]

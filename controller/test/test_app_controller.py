@@ -3,40 +3,12 @@ from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
-from controller.app_controller import AppController, clip_peaks, to_qimage
+from controller.app_controller import clip_peaks, to_qimage
+from controller.test.conftest import import_files
 from model.export import ExportSettings, export
 from model.media import Media
 from model.project import Clip
 from view.dialogs.export_dialog import ExportDialog
-from view.main_window import MainWindow
-
-
-@pytest.fixture
-def window(qtbot):
-    win = MainWindow()
-    qtbot.addWidget(win)
-    return win
-
-
-@pytest.fixture
-def controller(window):
-    app_controller = AppController(window)
-    yield app_controller
-    app_controller.close()
-
-
-@pytest.fixture
-def messages(monkeypatch):
-    shown = []
-    monkeypatch.setattr(QMessageBox, "information", lambda parent, title, text: shown.append(("information", text)))
-    monkeypatch.setattr(QMessageBox, "warning", lambda parent, title, text: shown.append(("warning", text)))
-    return shown
-
-
-def import_files(controller, qtbot, paths):
-    controller.add_media([str(path) for path in paths])
-    if controller.import_worker is not None:
-        qtbot.waitUntil(lambda: controller.import_worker is None, timeout=30_000)
 
 
 def view_clips(window):
@@ -627,3 +599,10 @@ def test_volume_slider_controls_sound(controller, window):
     panel.volumeSlider.setValue(30)
     assert controller.audio_player.volume == 0.3
     assert not controller.audio_player.muted
+
+
+def test_files_dropped_on_media_panel_are_imported(controller, window, media_files, qtbot):
+    controller.new_project()
+    window.editor_page.mediaPanel.files_dropped.emit([str(media_files["image"]), str(media_files["audio"])])
+    qtbot.waitUntil(lambda: controller.import_worker is None, timeout=30_000)
+    assert [media.name for media in controller.project.media] == ["logo.png", "son.wav"]

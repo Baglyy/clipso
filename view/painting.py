@@ -54,13 +54,24 @@ def _resample(peaks: list[float], bars: int) -> list[float]:
     return levels
 
 
+def device_ratio(painter: QPainter) -> float:
+    """Pixels réels par pixel affiché : 2 sur un écran haute densité (ou avec un zoom de 200 %)."""
+    device = painter.device()
+    return device.devicePixelRatioF() if device is not None else 1.0
+
+
 def draw_image(painter: QPainter, rect: QRectF, image: QImage, radius: float):
+    """L'image remplit rect (recadrée au centre si besoin), coins arrondis."""
+    # réduite aux pixels réels de l'écran : réduite à la taille affichée, Qt devrait ensuite l'agrandir (flou)
+    ratio = device_ratio(painter)
+    width, height = rect.width() * ratio, rect.height() * ratio
     scaled = image.scaled(
-        rect.size().toSize(), Qt.AspectRatioMode.KeepAspectRatioByExpanding, Qt.TransformationMode.SmoothTransformation
+        round(width),
+        round(height),
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
     )
-    source = QRectF(
-        (scaled.width() - rect.width()) / 2, (scaled.height() - rect.height()) / 2, rect.width(), rect.height()
-    )
+    source = QRectF((scaled.width() - width) / 2, (scaled.height() - height) / 2, width, height)
     path = QPainterPath()
     path.addRoundedRect(rect, radius, radius)
     painter.save()

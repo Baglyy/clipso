@@ -21,6 +21,14 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(self.pages)
 
         self.editor_page.home_requested.connect(self.show_home)
+        # fonction donnée par le controller : renvoie False pour empêcher la fermeture (modifications non enregistrées)
+        self.close_guard = None
+
+    def closeEvent(self, event):
+        if self.close_guard is not None and not self.close_guard():
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def show_home(self):
         self.pages.setCurrentWidget(self.home_page)

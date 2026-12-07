@@ -6,7 +6,7 @@ from PyQt6.QtWidgets import QSizePolicy, QWidget
 
 from view.editor.media.media_tile import EFFECT_MIME_TYPE, MEDIA_MIME_TYPE
 from view.format import mm_ss, seconds_text
-from view.painting import draw_waveform
+from view.painting import device_ratio, draw_waveform
 from view.theme import CLIP_COLORS, GREEN, INK, KIND_ICONS, MUTED, ROW, WHITE, icon, mix
 
 RULER_HEIGHT = 28
@@ -364,11 +364,15 @@ class TimelineView(QWidget):
         painter.setClipPath(path, Qt.ClipOperation.IntersectClip)
         painter.fillRect(body, color)
         if thumbnail is not None and body.height() > 0:
-            frame = thumbnail.scaledToHeight(int(body.height()), Qt.TransformationMode.SmoothTransformation)
+            # réduite aux pixels réels de l'écran, pour rester nette en haute densité
+            ratio = device_ratio(painter)
+            frame = thumbnail.scaledToHeight(round(body.height() * ratio), Qt.TransformationMode.SmoothTransformation)
+            frame.setDevicePixelRatio(ratio)
+            step = max(frame.width() / ratio, 1)
             x = body.left()
             while x < body.right():
                 painter.drawImage(QPointF(x, body.top()), frame)
-                x += max(frame.width(), 1)
+                x += step
             painter.restore()
             return
         painter.setPen(QPen(QColor(255, 255, 255, 110), 1.5))

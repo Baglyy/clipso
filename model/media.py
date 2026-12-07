@@ -14,7 +14,9 @@ from PIL import Image
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".webm", ".mkv", ".avi"}
 AUDIO_EXTENSIONS = {".wav", ".mp3", ".ogg", ".flac", ".m4a"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
-THUMBNAIL_HEIGHT = 120
+# petit côté des miniatures, en pixels : assez pour rester net sur un écran haute densité,
+# même pour une vidéo verticale recadrée dans une vignette horizontale
+THUMBNAIL_SIDE = 240
 PEAKS = 400  # nombre de barres de la forme d'onde
 PEAKS_SAMPLE_RATE = 4000
 
@@ -125,5 +127,9 @@ def audio_peaks(path: Path) -> tuple[list[float], float]:
 
 def _resize(frame: np.ndarray) -> np.ndarray:
     height, width = frame.shape[:2]
-    new_width = max(1, round(width * THUMBNAIL_HEIGHT / height))
-    return np.ascontiguousarray(cv2.resize(frame, (new_width, THUMBNAIL_HEIGHT), interpolation=cv2.INTER_AREA))
+    # jamais agrandie : ça prendrait de la mémoire sans rendre l'image plus nette
+    scale = min(1.0, THUMBNAIL_SIDE / min(width, height))
+    if scale == 1.0:
+        return np.ascontiguousarray(frame)
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    return np.ascontiguousarray(cv2.resize(frame, size, interpolation=cv2.INTER_AREA))

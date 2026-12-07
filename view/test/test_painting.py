@@ -66,3 +66,32 @@ def test_draw_image_fills_rect():
     painter.end()
     assert image.pixelColor(20, 10).blue() == 255
     assert image.pixelColor(1, 1).blue() == 255
+
+
+def sharp_test_image():
+    """Damier noir et blanc d'un pixel : flou, il devient gris."""
+    source = QImage(80, 40, QImage.Format.Format_RGB888)
+    for x in range(80):
+        for y in range(40):
+            source.setPixelColor(x, y, QColor("white" if (x + y) % 2 else "black"))
+    return source
+
+
+def test_draw_image_uses_real_screen_pixels():
+    from view.painting import draw_image
+
+    # écran haute densité : 80 × 40 pixels réels pour 40 × 20 affichés
+    image = QImage(80, 40, QImage.Format.Format_ARGB32)
+    image.setDevicePixelRatio(2)
+    image.fill(0)
+    painter = QPainter(image)
+    draw_image(painter, QRectF(0, 0, 40, 20), sharp_test_image(), 0)
+    painter.end()
+    # le damier garde ses pixels : réduit à 40 × 20 puis agrandi, il serait gris
+    assert {image.pixelColor(x, 10).lightness() for x in range(30, 34)} == {0, 255}
+
+
+def test_device_ratio_without_device():
+    from view.painting import device_ratio
+
+    assert device_ratio(QPainter()) == 1.0

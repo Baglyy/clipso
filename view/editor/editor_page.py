@@ -17,6 +17,10 @@ Key = QKeySequence.StandardKey
 class EditorPage(QWidget):
     home_requested = pyqtSignal()
     export_requested = pyqtSignal()
+    new_requested = pyqtSignal()
+    open_requested = pyqtSignal()
+    save_requested = pyqtSignal()
+    save_as_requested = pyqtSignal()
     position_shown = pyqtSignal(float)
     cut_requested = pyqtSignal()
     delete_requested = pyqtSignal()
@@ -32,7 +36,6 @@ class EditorPage(QWidget):
         # fonction qui donne la position de lecture (fournie par le controller)
         self.playback_clock = None
 
-        # TODO: projectSavedLabel (« enregistré il y a 1 min ») est figé dans editor_page.ui
         self._setup_top_bar()
         self._setup_menus()
         self.panelsSplitter.setSizes([250, 830, 330])
@@ -77,12 +80,13 @@ class EditorPage(QWidget):
 
     def _setup_menus(self):
         zoom = self.timelinePanel
-        # TODO: les entrées sans action (None) attendent le controller
+        # TODO: les entrées sans action (None) attendent le controller (Annuler / Rétablir)
         menus = {
             self.fileMenuButton: [
-                ("Nouveau projet", Key.New, None),
-                ("Ouvrir…", Key.Open, None),
-                ("Enregistrer", Key.Save, None),
+                ("Nouveau projet", Key.New, self.new_requested.emit),
+                ("Ouvrir…", Key.Open, self.open_requested.emit),
+                ("Enregistrer", Key.Save, self.save_requested.emit),
+                ("Enregistrer sous…", Key.SaveAs, self.save_as_requested.emit),
                 None,
                 ("Exporter…", "Ctrl+E", self.export_requested.emit),
                 None,
@@ -121,6 +125,10 @@ class EditorPage(QWidget):
                     action.triggered.connect(callback)
             button.setMenu(menu)
             clickable(button)
+
+    def set_save_status(self, text: str):
+        """Texte à côté du nom du projet, par exemple « enregistré à 14:32 »."""
+        self.projectSavedLabel.setText(f"· {text}")
 
     def load_project(self, name: str, media: list[dict], tracks: list[dict], duration: float, position: float):
         self.duration = duration

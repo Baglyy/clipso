@@ -208,6 +208,12 @@ QLabel#projectTitle {
     background: transparent;
 }
 
+QLabel#recentProjectsEmptyLabel {
+    font-size: 13px;
+    color: #5E5A53;
+    padding: 24px 8px;
+}
+
 QLabel#projectMeta {
     font-size: 11px;
     color: #5E5A53;
@@ -525,6 +531,12 @@ QFrame#dropZone {
     background: transparent;
     border: 1.5px dashed #D2CEC5;
     border-radius: 14px;
+}
+
+/* des fichiers sont glissés au-dessus du panneau */
+QFrame#dropZone[dragging="true"] {
+    background: #E3EEE5;
+    border-color: #468A57;
 }
 
 QFrame#dropZone QLabel {

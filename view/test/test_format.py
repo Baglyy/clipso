@@ -1,6 +1,8 @@
+from datetime import datetime
+
 import pytest
 
-from view.format import file_size, mm_ss, percent, seconds_text, signed, timecode
+from view.format import file_size, mm_ss, percent, seconds_text, signed, timecode, when
 
 
 @pytest.mark.parametrize(
@@ -49,3 +51,15 @@ def test_signed(value, expected):
 )
 def test_file_size(size, expected):
     assert file_size(size) == expected
+
+
+@pytest.mark.parametrize(
+    ("moment", "expected"),
+    [
+        (datetime(2026, 12, 7, 14, 32), "aujourd'hui à 14:32"),
+        (datetime(2026, 12, 6, 9, 5), "hier à 09:05"),
+        (datetime(2026, 11, 30, 23, 59), "le 30/11/2026"),
+    ],
+)
+def test_when(moment, expected):
+    assert when(moment, datetime(2026, 12, 7, 18, 0)) == expected

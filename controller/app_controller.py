@@ -1,6 +1,7 @@
 """Controller principal : relie la fenêtre (view) au projet (model)."""
 
 from dataclasses import asdict
+from datetime import datetime
 from pathlib import Path
 
 from PyQt6.QtCore import QRectF, QStandardPaths, Qt, QTimer
@@ -13,14 +14,17 @@ from model.effects import EFFECTS, TIMED_EFFECTS, effect_thumbnail
 from model.export import ExportSettings, image_box, preview_frame
 from model.media import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 from model.project import Project
+from model.project_file import EXTENSION, ProjectFileError, build_project, project_data, read, save
+from model.recent_projects import RecentProject, RecentProjects
 from model.settings import AudioSettings, Blur, Effect, Filters, ImageSettings, TextStyle
 from view.dialogs.export_dialog import ExportDialog
-from view.format import mm_ss, percent, seconds_text
+from view.format import mm_ss, percent, seconds_text, when
 from view.main_window import MainWindow
 
 EXTENSIONS = sorted(VIDEO_EXTENSIONS | AUDIO_EXTENSIONS | IMAGE_EXTENSIONS)
 MEDIA_FILTER = "Médias (" + " ".join("*" + extension for extension in EXTENSIONS) + ")"
 MEDIA_COLORS = ["#5B7898", "#AE7657", "#4E8885", "#6A8A5A", "#76604F", "#C9A27E", "#D9B8C8"]
+PROJECT_FILTER = f"Projets Clipso (*{EXTENSION})"
 SETTINGS_CLASSES = {"image": ImageSettings, "filters": Filters, "blur": Blur, "audio": AudioSettings, "effect": Effect}
 
 
@@ -29,6 +33,10 @@ class AppController:
         self.window = window
         self.editor = window.editor_page
         self.project = Project()
+        self.project_path = None  # fichier du projet, None tant qu'il n'a pas été enregistré
+        self.saved_data = project_data(self.project)  # pour savoir s'il y a des modifications non enregistrées
+        self.recent = RecentProjects(recent_projects_file())
+        self.open_worker = None
         self.selected_clip = None
         self.selected_view_clip = None
         # pour retrouver le clip du model à partir du dict affiché dans la timeline
@@ -50,10 +58,21 @@ class AppController:
         }
         home.createProjectButton.clicked.connect(self.new_project)
         home.importMediaButton.clicked.connect(self.new_project_from_media)
-        # TODO: openProjectButton et projets récents, quand les projets seront enregistrés en .json
+        home.openProjectButton.clicked.connect(self.open_project_dialog)
+        home.recent_opened.connect(self.open_project)
+        home.recent_removed.connect(self.remove_recent)
+        window.close_guard = self.confirm_discard
+        self.refresh_home()
+
+        self.editor.new_requested.connect(self.new_project_from_menu)
+        self.editor.open_requested.connect(self.open_project_dialog)
+        self.editor.save_requested.connect(self.save)
+        self.editor.save_as_requested.connect(self.save_as)
+        self.editor.home_requested.connect(self.refresh_home)
 
         self.editor.mediaPanel.importButton.clicked.connect(self.import_media)
         self.editor.mediaPanel.media_activated.connect(self.place_media)
+        self.editor.mediaPanel.files_dropped.connect(self.add_media)
         self.editor.timeline.media_dropped.connect(self.drop_media)
         self.editor.timeline.clip_selected.connect(self.select_clip)
         self.editor.timeline.clip_moved.connect(self.move_clip)
@@ -88,26 +107,252 @@ class AppController:
         self.audio_player.set_volume(volume_slider.value())
 
     def close(self):
+        self.window.close_guard = None
         self.editor.pause()
         self.audio_player.close()
         self.preview_worker.stop()
 
     # Projet
 
-    def new_project(self):
-        self.editor.pause()
+    def new_project(self) -> bool:
+        if not self.confirm_discard():
+            return False
         aspect = "16:9"
         for button, value in self.aspect_buttons.items():
             if button.isChecked():
                 aspect = value
-        self.project = Project(aspect=aspect)
-        self.selected_clip = None
-        self.refresh()
+        self.set_project(Project(aspect=aspect), None)
         self.window.show_editor()
+        return True
 
     def new_project_from_media(self):
-        self.new_project()
-        self.import_media()
+        if self.new_project():
+            self.import_media()
+
+    def new_project_from_menu(self):
+        # le format se choisit sur la page d'accueil
+        if self.confirm_discard():
+            # l'utilisateur a déjà répondu : « Créer » sur l'accueil ne doit pas reposer la question
+            self.saved_data = project_data(self.project)
+            self.refresh_home()
+            self.window.show_home()
+
+    def set_project(self, project: Project, path: Path | None, modified: bool = False):
+        self.editor.pause()
+        self.project = project
+        self.project_path = path
+        # modified : le projet ouvert n'est déjà plus celui du fichier (clips retirés, média retrouvé ailleurs)
+        self.saved_data = {} if modified else project_data(project)
+        self.selected_clip = None
+        self.editor.timeline.set_position(0)
+        self.refresh()
+
+    def is_modified(self) -> bool:
+        return project_data(self.project) != self.saved_data
+
+    def confirm_discard(self) -> bool:
+        """Avant de quitter le projet : propose d'enregistrer les modifications. False si l'utilisateur annule."""
+        self.editor.pause()
+        if not self.is_modified():
+            return True
+        buttons = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            self.window,
+            "Modifications non enregistrées",
+            f"Enregistrer les modifications de « {self.project.name} » ?",
+            buttons.Save | buttons.Discard | buttons.Cancel,
+            buttons.Save,
+        )
+        if answer == buttons.Save:
+            return self.save()
+        return answer == buttons.Discard
+
+    # Enregistrement
+
+    def save(self) -> bool:
+        if self.project_path is None:
+            return self.save_as()
+        return self.write(self.project_path)
+
+    def save_as(self) -> bool:
+        folder = self.project_path.parent if self.project_path else projects_folder()
+        suggested = folder / f"{self.project.name}{EXTENSION}"
+        path, _ = QFileDialog.getSaveFileName(self.window, "Enregistrer le projet", str(suggested), PROJECT_FILTER)
+        if not path:
+            return False
+        path = Path(path)
+        if path.suffix.lower() != EXTENSION:
+            path = path.with_name(path.name + EXTENSION)
+        return self.write(path)
+
+    def write(self, path: Path) -> bool:
+        try:
+            save(self.project, path)
+        except OSError as error:
+            QMessageBox.warning(self.window, "Enregistrement", f"Impossible d'enregistrer {path.name} :\n{error}")
+            return False
+        self.project_path = path
+        self.saved_data = project_data(self.project)
+        self.editor.projectNameLabel.setText(self.project.name)
+        self.save_thumbnail(path)
+        self.add_recent(path, datetime.now())
+        self.update_save_status()
+        return True
+
+    def update_save_status(self):
+        if self.project_path is None:
+            text = "non enregistré"
+        elif self.is_modified():
+            text = "modifications non enregistrées"
+        else:
+            text = "enregistré " + when(file_date(self.project_path), datetime.now())
+        self.editor.set_save_status(text)
+
+    # Ouverture
+
+    def busy(self) -> bool:
+        """Un import ou une ouverture en cours remplirait le mauvais projet."""
+        if self.open_worker is None and self.import_worker is None:
+            return False
+        QMessageBox.information(self.window, "Ouverture", "Attendez la fin de l'import en cours.")
+        return True
+
+    def open_project_dialog(self):
+        if self.busy() or not self.confirm_discard():
+            return
+        folder = self.project_path.parent if self.project_path else projects_folder()
+        path, _ = QFileDialog.getOpenFileName(self.window, "Ouvrir un projet", str(folder), PROJECT_FILTER)
+        if path:
+            self.open_project(path, confirmed=True)
+
+    def open_project(self, path: str, confirmed: bool = False):
+        if self.busy():
+            return
+        if not confirmed and not self.confirm_discard():
+            return
+        try:
+            project_file = read(Path(path))
+        except ProjectFileError as error:
+            message = str(error)
+            if not Path(path).exists() and self.recent.contains(path):
+                self.remove_recent(path)
+                message += "\n\nIl a été retiré des projets récents."
+            QMessageBox.warning(self.window, "Ouverture", message)
+            return
+
+        relinked = self.locate_missing_media(project_file)
+        paths = [media_path for media_path in project_file.media_paths if media_path.exists()]
+        worker = ImportWorker([str(media_path) for media_path in paths], self.window)
+        progress = QProgressDialog(f"Ouverture de {project_file.path.stem}…", None, 0, max(1, len(paths)), self.window)
+        progress.setWindowTitle("Ouverture")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        # tout de suite, pour qu'on ne modifie pas le projet qui va être remplacé
+        progress.setMinimumDuration(0)
+        progress.setValue(0)
+        loaded = {}
+        worker.imported.connect(lambda media: loaded.setdefault(media.path, media))
+        worker.progress.connect(lambda done, total: progress.setValue(done))
+        worker.finished.connect(lambda: self.project_loaded(project_file, loaded, relinked, progress))
+        self.open_worker = worker
+        worker.start()
+
+    def locate_missing_media(self, project_file) -> bool:
+        """Demande où sont les médias introuvables. Renvoie True si au moins un a été retrouvé."""
+        relinked = False
+        searched = set()
+        for index, media_path in enumerate(project_file.media_paths):
+            if media_path.exists():
+                continue
+            # un dossier déplacé : les autres médias sont sûrement au même endroit que celui qu'on vient de retrouver
+            nearby = next(
+                (folder / media_path.name for folder in searched if (folder / media_path.name).exists()), None
+            )
+            if nearby is None:
+                nearby = self.ask_media_location(media_path, project_file.path.parent)
+            if nearby is not None:
+                project_file.media_paths[index] = nearby
+                searched.add(nearby.parent)
+                relinked = True
+        return relinked
+
+    def ask_media_location(self, media_path: Path, folder: Path) -> Path | None:
+        buttons = QMessageBox.StandardButton
+        answer = QMessageBox.question(
+            self.window,
+            "Fichier introuvable",
+            f"Le fichier « {media_path.name} » est introuvable :\n{media_path}\n\n"
+            "Voulez-vous le rechercher ? Sinon, ses clips seront retirés du projet.",
+            buttons.Yes | buttons.No,
+            buttons.Yes,
+        )
+        if answer != buttons.Yes:
+            return None
+        extension = media_path.suffix.lower()
+        file_filter = f"{media_path.name} (*{extension});;{MEDIA_FILTER}"
+        path, _ = QFileDialog.getOpenFileName(self.window, f"Où est {media_path.name} ?", str(folder), file_filter)
+        return Path(path) if path else None
+
+    def project_loaded(self, project_file, loaded: dict, relinked: bool, progress: QProgressDialog):
+        progress.close()
+        self.open_worker.deleteLater()
+        self.open_worker = None
+        media = [loaded.get(media_path) for media_path in project_file.media_paths]
+        project, removed = build_project(project_file, media)
+        self.set_project(project, project_file.path, modified=bool(removed) or relinked)
+        # projet enregistré avant que Clipso garde une miniature
+        if self.recent.thumbnail(str(project_file.path)) is None:
+            self.save_thumbnail(project_file.path)
+        self.add_recent(project_file.path, file_date(project_file.path))
+        self.window.show_editor()
+        if removed:
+            names = "\n".join(removed)
+            QMessageBox.warning(
+                self.window,
+                "Ouverture",
+                f"Ces fichiers sont introuvables ou illisibles, leurs clips ont été retirés :\n\n{names}\n\n"
+                "Le fichier du projet n'est pas modifié tant que vous n'enregistrez pas.",
+            )
+
+    # Projets récents
+
+    def add_recent(self, path: Path, saved_at: datetime):
+        project = self.project
+        self.recent.add(
+            RecentProject(str(path), project.name, project.aspect, project.duration, saved_at.isoformat("T", "seconds"))
+        )
+        self.refresh_home()
+
+    def save_thumbnail(self, path: Path):
+        """L'image du milieu du montage, comme dans la fenêtre d'export."""
+        frame = None
+        if self.project.duration > 0:
+            try:
+                frame = preview_frame(self.project, self.project.duration / 2)
+            except Exception:
+                # média illisible… : la ligne garde sa couleur, ce n'est pas une raison d'empêcher l'enregistrement
+                frame = None
+        self.recent.save_thumbnail(str(path), frame)
+
+    def remove_recent(self, path: str):
+        self.recent.remove(path)
+        self.refresh_home()
+
+    def refresh_home(self):
+        now = datetime.now()
+        projects = []
+        for index, project in enumerate(self.recent.projects):
+            thumbnail = self.recent.thumbnail(project.path)
+            projects.append(
+                {
+                    "path": project.path,
+                    "title": project.name,
+                    "meta": f"{project.aspect} · modifié {when(project.saved_date, now)}",
+                    "duration": mm_ss(project.duration),
+                    "color": MEDIA_COLORS[index % len(MEDIA_COLORS)],
+                    "image": QImage(str(thumbnail)) if thumbnail else None,
+                }
+            )
+        self.window.home_page.set_recent_projects(projects)
 
     def refresh(self):
         project = self.project
@@ -163,6 +408,7 @@ class AppController:
         else:
             self.selected_view_clip = None
             self.editor.clear_selection()
+        self.update_save_status()
 
     # Import
 
@@ -245,6 +491,7 @@ class AppController:
     def set_track_locked(self, index: int, locked: bool):
         self.project.tracks[index].locked = locked
         self.editor.timeline.tracks[index]["locked"] = locked
+        self.update_save_status()
 
     def move_clip(self, view_clip: dict, track_index: int, start: float):
         clip = self.view_clips.get(id(view_clip))
@@ -344,6 +591,7 @@ class AppController:
         self.preview_worker.rebuild(self.project)
         self.audio_player.set_project(self.project)
         self.request_preview(self.editor.timeline.position)
+        self.update_save_status()
 
     def request_preview(self, seconds: float):
         self.preview_worker.request(seconds)
@@ -451,6 +699,28 @@ def settings_from(dialog: ExportDialog) -> ExportSettings:
 def default_folder() -> Path:
     movies = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.MoviesLocation)
     return Path(movies or Path.home()) / "Clipso"
+
+
+def projects_folder() -> Path:
+    documents = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    folder = Path(documents or Path.home()) / "Clipso"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return Path.home()
+    return folder
+
+
+def recent_projects_file() -> Path:
+    data = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation)
+    return Path(data or Path.home() / ".clipso") / "projets_recents.json"
+
+
+def file_date(path: Path) -> datetime:
+    try:
+        return datetime.fromtimestamp(path.stat().st_mtime)
+    except OSError:
+        return datetime.now()
 
 
 def to_qimage(frame) -> QImage | None:

@@ -1,5 +1,7 @@
 """Mise en forme des temps et des valeurs affichées dans l'interface."""
 
+from datetime import datetime
+
 
 def timecode(seconds: float, fps: int) -> str:
     """00:01:05:12 (heures:minutes:secondes:images)."""
@@ -37,3 +39,13 @@ def file_size(size: int) -> str:
     if size >= 1_000_000:
         return f"{size / 1_000_000:.0f} Mo"
     return f"{max(1, round(size / 1000))} Ko"
+
+
+def when(moment: datetime, now: datetime) -> str:
+    """« aujourd'hui à 14:32 », « hier à 09:05 » ou « le 03/12/2026 »."""
+    days = (now.date() - moment.date()).days
+    if days == 0:
+        return f"aujourd'hui à {moment:%H:%M}"
+    if days == 1:
+        return f"hier à {moment:%H:%M}"
+    return f"le {moment:%d/%m/%Y}"

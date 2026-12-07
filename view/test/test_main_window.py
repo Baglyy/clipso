@@ -78,3 +78,14 @@ def test_window_paint_and_display(window, qtbot):
     # Teste également le rendu de la page éditeur
     window.show_editor()
     window.repaint()
+
+
+def test_close_guard_can_keep_window_open(window):
+    answers = []
+    window.close_guard = lambda: answers.append("demandé") or False
+    window.show()
+    assert not window.close()
+    assert window.isVisible()
+    window.close_guard = lambda: True
+    assert window.close()
+    assert answers == ["demandé"]

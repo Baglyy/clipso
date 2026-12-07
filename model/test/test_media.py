@@ -1,8 +1,9 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 
-from model.media import PEAKS, THUMBNAIL_HEIGHT, Media, kind_of
+from model.media import PEAKS, THUMBNAIL_SIDE, Media, _resize, kind_of
 
 
 @pytest.mark.parametrize(
@@ -25,7 +26,8 @@ def test_read_video(media_files):
     assert media.duration == pytest.approx(1, abs=0.1)
     assert (media.width, media.height) == (160, 120)
     assert media.has_audio
-    assert media.thumbnail.shape == (THUMBNAIL_HEIGHT, 160, 3)
+    # plus petite que THUMBNAIL_SIDE : gardée telle quelle
+    assert media.thumbnail.shape == (120, 160, 3)
 
 
 def test_read_audio(media_files):
@@ -43,7 +45,7 @@ def test_read_image(media_files):
     assert media.kind == "image"
     assert media.duration == 0
     assert (media.width, media.height) == (40, 20)
-    assert media.thumbnail.shape == (THUMBNAIL_HEIGHT, 240, 3)
+    assert media.thumbnail.shape == (20, 40, 3)
     # l'image de test est rouge
     assert tuple(media.thumbnail[0, 0]) == (255, 0, 0)
 
@@ -60,3 +62,14 @@ def test_unreadable_audio(tmp_path):
     broken.write_text("pas un son")
     with pytest.raises(ValueError, match="casse.wav"):
         Media.from_file(broken)
+
+
+@pytest.mark.parametrize(
+    ("size", "expected"),
+    [((1920, 1080), (427, 240)), ((1080, 1920), (240, 427)), ((800, 800), (240, 240)), ((100, 50), (100, 50))],
+)
+def test_thumbnail_short_side(size, expected):
+    width, height = size
+    thumbnail = _resize(np.zeros((height, width, 3), dtype=np.uint8))
+    assert thumbnail.shape == (expected[1], expected[0], 3)
+    assert min(expected) <= THUMBNAIL_SIDE

@@ -1,5 +1,6 @@
 import pytest
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtGui import QColor, QImage
 from PyQt6.QtWidgets import QLabel, QToolButton
 
 from view.home.recent_project_item import RecentProjectItem
@@ -56,3 +57,28 @@ def test_click_on_row_opens_project(qtbot, item):
 def test_right_click_does_not_open(qtbot, item):
     with qtbot.assertNotEmitted(item.open_requested):
         qtbot.mouseClick(item, Qt.MouseButton.RightButton)
+
+
+def test_without_image_keeps_color(item):
+    assert item.findChild(QLabel, "projectThumbnail").pixmap().isNull()
+
+
+def test_image_fills_rounded_thumbnail(qtbot):
+    image = QImage(160, 90, QImage.Format.Format_RGB888)
+    image.fill(QColor("red"))
+    widget = RecentProjectItem("Vacances", "Modifié hier", "02:15", "#468A57", image)
+    qtbot.addWidget(widget)
+    pixmap = widget.findChild(QLabel, "projectThumbnail").pixmap()
+    assert pixmap.deviceIndependentSize().toSize() == QSize(132, 74)
+    thumbnail = pixmap.toImage()
+    assert thumbnail.pixelColor(thumbnail.width() // 2, thumbnail.height() // 2).red() == 255
+    # coin arrondi : transparent
+    assert thumbnail.pixelColor(0, 0).alpha() == 0
+    # la durée reste affichée par-dessus
+    assert widget.findChild(QLabel, "projectDuration").text() == "02:15"
+
+
+def test_null_image_is_ignored(qtbot):
+    widget = RecentProjectItem("Vacances", "Modifié hier", "02:15", "#468A57", QImage())
+    qtbot.addWidget(widget)
+    assert widget.findChild(QLabel, "projectThumbnail").pixmap().isNull()
