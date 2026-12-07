@@ -356,8 +356,9 @@ def test_preview_follows_settings_and_hidden_track(controller, window, media_fil
 
     editor.propertiesPanel.imagePage.imageXFieldSpin.setValue(5)
     editor.propertiesPanel.imagePage.imageYFieldSpin.setValue(5)
-    qtbot.waitUntil(lambda: preview_pixel(window, 320, 180).red() < 30, timeout=30_000)
-    assert preview_pixel(window, 32, 18).red() > 200
+    # le centre devient noir dès le changement de X : on attend que Y soit pris en compte aussi
+    qtbot.waitUntil(lambda: preview_pixel(window, 32, 18).red() > 200, timeout=30_000)
+    assert preview_pixel(window, 320, 180).red() < 30
 
     controller.set_track_hidden(0, True)
     qtbot.waitUntil(lambda: preview_pixel(window, 32, 18).red() < 30, timeout=30_000)
@@ -391,3 +392,19 @@ def test_selection_box_only_for_visible_image(controller, window, media_files, q
     # un clip image dure 5 s
     editor.seek(10)
     assert view._selection is None
+
+
+def test_playback_controls_sound(controller, window, media_files, qtbot, monkeypatch):
+    monkeypatch.setattr("controller.audio_player.create_sink", lambda: None)
+    controller.new_project()
+    import_files(controller, qtbot, [media_files["video"]])
+    controller.place_media(0)
+    panel = window.editor_page.previewPanel
+    panel.volumeButton.click()
+    assert controller.audio_player.muted
+
+    panel.toggle_play()
+    assert controller.audio_player.playing
+    # arrivé à la fin du montage, tout s'arrête
+    qtbot.waitUntil(lambda: not panel.playing, timeout=10_000)
+    assert not controller.audio_player.playing
