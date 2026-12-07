@@ -40,6 +40,12 @@ class TimelinePanel(QWidget):
         self.magnetButton.toggled.connect(self._update_magnet_icon)
         self._update_magnet_icon(self.magnetButton.isChecked())
 
+        self.keyframesButton.setIconSize(QSize(18, 18))
+        clickable(self.keyframesButton)
+        self.keyframesButton.toggled.connect(self._update_keyframes_icon)
+        self.keyframesButton.toggled.connect(self.timelineView.set_show_keyframes)
+        self._update_keyframes_icon(self.keyframesButton.isChecked())
+
         self.zoomSlider.valueChanged.connect(lambda v: self.timelineView.set_zoom(v / 100))
         self.zoomInButton.clicked.connect(lambda: self.zoomSlider.setValue(self.zoomSlider.value() + ZOOM_STEP))
         self.zoomOutButton.clicked.connect(lambda: self.zoomSlider.setValue(self.zoomSlider.value() - ZOOM_STEP))
@@ -50,6 +56,9 @@ class TimelinePanel(QWidget):
 
     def _update_magnet_icon(self, checked: bool):
         self.magnetButton.setIcon(icon("magnet", WHITE if checked else INK))
+
+    def _update_keyframes_icon(self, checked: bool):
+        self.keyframesButton.setIcon(icon("diamond", WHITE if checked else INK))
 
     def _update_scrollbar(self, content_width: int):
         overflow = max(0, content_width - self.timelineView.width())

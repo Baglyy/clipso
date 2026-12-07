@@ -1,8 +1,10 @@
 import pytest
 from PyQt6.QtCore import QPoint, Qt
 
-# Adapter l'import selon l'arborescence de votre projet
 from view.editor.timeline.timeline_view import RULER_HEIGHT, TimelineView
+
+# Adapter l'import selon l'arborescence de votre projet
+from view.theme import GREEN
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -479,3 +481,44 @@ def test_clear_selection(timeline, sample_tracks):
     timeline.select(sample_tracks[0], sample_tracks[0]["clips"][0])
     timeline.clear_selection()
     assert timeline.selected is None
+
+
+@pytest.fixture
+def marked(timeline, sample_tracks):
+    # intro.mp4 commence à 0 s : changement de plan 2 s après son début, images clés toutes les secondes
+    intro = sample_tracks[0]["clips"][0]
+    intro["scenes"] = [2.0]
+    intro["keyframes"] = [1.0, 2.0, 3.0, 4.0]
+    timeline.set_tracks(sample_tracks, duration=10.0)
+    return timeline
+
+
+def scene_point(timeline, seconds):
+    track, row = list(timeline.track_rects())[0]
+    rect = timeline.clip_rect(track["clips"][0], row)
+    return timeline._scene_mark_rect(rect, seconds).center()
+
+
+def test_scene_mark_under_mouse(marked):
+    assert marked.scene_at(scene_point(marked, 2.0)) == pytest.approx(2.0)
+    assert marked.scene_at(scene_point(marked, 3.5)) is None
+
+
+def test_click_on_scene_mark_moves_playhead(marked, qtbot):
+    with qtbot.waitSignal(marked.position_changed) as blocker:
+        qtbot.mouseClick(marked, Qt.MouseButton.LeftButton, pos=scene_point(marked, 2.0).toPoint())
+    assert blocker.args[0] == pytest.approx(2.0, abs=0.05)
+    assert marked.selected is None
+
+
+def test_hidden_keyframes_cannot_be_clicked(marked):
+    marked.set_show_keyframes(False)
+    assert marked.scene_at(scene_point(marked, 2.0)) is None
+
+
+def test_paint_keyframes(marked):
+    # le losange vert est dessiné à l'endroit du changement de plan
+    point = scene_point(marked, 2.0).toPoint()
+    assert marked.grab().toImage().pixelColor(point).name() == GREEN.lower()
+    marked.set_show_keyframes(False)
+    assert marked.grab().toImage().pixelColor(point).name() != GREEN.lower()
