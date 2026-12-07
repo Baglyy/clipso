@@ -4,7 +4,7 @@ from pathlib import Path
 
 from PyQt6 import uic
 from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QCursor, QPainter, QPen, QPixmap
+from PyQt6.QtGui import QColor, QCursor, QImage, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QLabel, QLineEdit, QMenu, QToolButton, QVBoxLayout, QWidget
 
 from view.home.recent_project_item import RecentProjectItem
@@ -92,20 +92,24 @@ class HomePage(QWidget):
         layout.addWidget(title_label)
         layout.addWidget(subtitle_label)
 
-    def add_recent_project(self, title: str, meta: str, duration: str, color: str) -> RecentProjectItem:
+    def add_recent_project(
+        self, title: str, meta: str, duration: str, color: str, image: QImage | None = None
+    ) -> RecentProjectItem:
         """Ajoute une ligne à la liste."""
-        item = RecentProjectItem(title, meta, duration, color)
+        item = RecentProjectItem(title, meta, duration, color, image)
         layout = self.recentProjectsLayout
         layout.insertWidget(layout.count() - 1, item)
         return item
 
     def set_recent_projects(self, projects: list[dict]):
-        """Remplace la liste. Chaque projet : path, title, meta, duration, color."""
+        """Remplace la liste. Chaque projet : path, title, meta, duration, color, et image (QImage ou None)."""
         for _, item in self.recent_items:
             item.deleteLater()
         self.recent_items = []
         for project in projects:
-            item = self.add_recent_project(project["title"], project["meta"], project["duration"], project["color"])
+            item = self.add_recent_project(
+                project["title"], project["meta"], project["duration"], project["color"], project.get("image")
+            )
             path = project["path"]
             item.open_requested.connect(lambda path=path: self.recent_opened.emit(path))
             item.more_menu = QMenu(item)

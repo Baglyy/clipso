@@ -1,5 +1,6 @@
 import pytest
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import QLabel
 
 from view.home.home_page import HomePage, _format_pixmap
@@ -129,3 +130,9 @@ def test_search_filters_recent_projects(page):
     assert "zzz" in page.recentEmptyLabel.text()
     page.searchProjectEdit.clear()
     assert all(item.isVisibleTo(page) for _, item in page.recent_items)
+
+
+def test_recent_project_image_is_shown(page):
+    image = QImage(16, 9, QImage.Format.Format_RGB888)
+    page.set_recent_projects([recent("Vacances", "/a.json") | {"image": image}])
+    assert not page.recent_items[0][1].findChild(QLabel, "projectThumbnail").pixmap().isNull()
