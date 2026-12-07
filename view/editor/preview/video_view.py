@@ -17,12 +17,20 @@ class VideoView(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(320, 180)
         self.aspect = DEFAULT_ASPECT
+        # None : l'image s'ajuste à la zone ; sinon zoom par rapport à la taille réelle du projet
+        self.zoom = None
+        self.frame_size = (1920, 1080)
+        self.rounded = True
         self._image: QImage | None = None
         # en fractions de l'image (0 à 1)
         self._selection: QRectF | None = None
 
     def set_aspect(self, aspect: float):
         self.aspect = aspect
+        self.update()
+
+    def set_zoom(self, zoom: float | None):
+        self.zoom = zoom
         self.update()
 
     def show_image(self, image: QImage | None):
@@ -34,8 +42,12 @@ class VideoView(QWidget):
         self.update()
 
     def frame_rect(self) -> QRectF:
-        """Rectangle au format du projet le plus grand possible, centré."""
+        """Rectangle au format du projet le plus grand possible (ou à la taille du zoom), centré."""
         w, h = self.width(), self.height()
+        if self.zoom is not None:
+            # plus grand que la zone : on voit le centre de l'image
+            fw, fh = self.frame_size[0] * self.zoom, self.frame_size[1] * self.zoom
+            return QRectF((w - fw) / 2, (h - fh) / 2, fw, fh)
         if w / h > self.aspect:
             fw, fh = h * self.aspect, h
         else:
@@ -47,14 +59,15 @@ class VideoView(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         frame = self.frame_rect()
+        radius = CORNER_RADIUS if self.rounded else 0
 
         if self._image is None:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(INK))
-            painter.drawRoundedRect(frame, CORNER_RADIUS, CORNER_RADIUS)
+            painter.drawRoundedRect(frame, radius, radius)
         else:
             path = QPainterPath()
-            path.addRoundedRect(frame, CORNER_RADIUS, CORNER_RADIUS)
+            path.addRoundedRect(frame, radius, radius)
             painter.save()
             painter.setClipPath(path)
             painter.drawImage(frame, self._image)
