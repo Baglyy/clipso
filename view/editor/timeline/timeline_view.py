@@ -20,6 +20,9 @@ MIN_LABEL_SPACING = 48
 MIN_TICK_SPACING = 8
 # en dessous de cette largeur, un clip n'affiche pas sa durée
 MIN_WIDTH_FOR_DURATION = 90
+EDGE_WIDTH = 6
+DRAG_THRESHOLD = 4
+MIN_TRIM = 0.1
 
 
 class TimelineView(QWidget):
@@ -27,6 +30,8 @@ class TimelineView(QWidget):
     clip_selected = pyqtSignal(dict, dict)
     content_width_changed = pyqtSignal(int)
     media_dropped = pyqtSignal(int, int, float)  # média, piste, secondes
+    clip_moved = pyqtSignal(dict, int, float)  # clip, piste, secondes
+    clip_trimmed = pyqtSignal(dict, str, float)  # clip, "start" ou "end", secondes
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -41,10 +46,12 @@ class TimelineView(QWidget):
         self.offset = 0
         self._dragging_playhead = False
         self._drop_track = None
+        self._drag = None
         self.setAcceptDrops(True)
 
     def set_tracks(self, tracks: list[dict], duration: float):
         self.tracks, self.duration = tracks, duration
+        self._drag = None
         height = RULER_HEIGHT + sum(TRACK_GAP + TRACK_HEIGHTS[track["kind"]] for track in tracks)
         self.setMinimumHeight(height)
         self.content_width_changed.emit(self.content_width())
@@ -67,6 +74,10 @@ class TimelineView(QWidget):
         self.selected = clip
         self.update()
         self.clip_selected.emit(track, clip)
+
+    def clear_selection(self):
+        self.selected = None
+        self.update()
 
     def clips_at(self, seconds: float) -> list[tuple[dict, dict]]:
         return [
@@ -112,20 +123,82 @@ class TimelineView(QWidget):
             self._dragging_playhead = True
             self._move_playhead(pos.x())
             return
-        for track, row in self.track_rects():
-            for clip in track["clips"]:
-                if self.clip_rect(clip, row).contains(pos):
-                    self.select(track, clip)
-                    return
-        self._dragging_playhead = True
-        self._move_playhead(pos.x())
+        index, clip, edge = self._clip_under(pos)
+        if clip is None:
+            self._dragging_playhead = True
+            self._move_playhead(pos.x())
+            return
+        track = self.tracks[index]
+        self.select(track, clip)
+        if event.button() == Qt.MouseButton.LeftButton and not track.get("locked"):
+            self._drag = {"clip": clip, "track": index, "edge": edge, "from": pos.x(), "shift": 0.0, "moved": False}
 
     def mouseMoveEvent(self, event):
+        pos = event.position()
         if self._dragging_playhead:
-            self._move_playhead(event.position().x())
+            self._move_playhead(pos.x())
+        elif self._drag is not None:
+            self._move_drag(pos)
+        else:
+            _, _, edge = self._clip_under(pos)
+            self.setCursor(Qt.CursorShape.SizeHorCursor if edge else Qt.CursorShape.ArrowCursor)
 
     def mouseReleaseEvent(self, event):
         self._dragging_playhead = False
+        drag, dragged = self._drag, self.dragged_clip()
+        self._drag = None
+        self.update()
+        if dragged is None:
+            return
+        if drag["edge"] == "start":
+            self.clip_trimmed.emit(drag["clip"], "start", dragged["start"])
+        elif drag["edge"] == "end":
+            self.clip_trimmed.emit(drag["clip"], "end", dragged["start"] + dragged["duration"])
+        else:
+            self.clip_moved.emit(drag["clip"], drag["track"], dragged["start"])
+
+    def dragged_clip(self) -> dict | None:
+        """Copie du clip en cours de glissement, à sa nouvelle place."""
+        if self._drag is None or not self._drag["moved"]:
+            return None
+        clip = dict(self._drag["clip"])
+        shift = self._drag["shift"]
+        end = clip["start"] + clip["duration"]
+        if self._drag["edge"] == "start":
+            clip["start"] = max(0.0, min(clip["start"] + shift, end - MIN_TRIM))
+            clip["duration"] = end - clip["start"]
+        elif self._drag["edge"] == "end":
+            clip["duration"] = max(MIN_TRIM, clip["duration"] + shift)
+        else:
+            clip["start"] = max(0.0, clip["start"] + shift)
+        return clip
+
+    def _move_drag(self, pos: QPointF):
+        distance = pos.x() - self._drag["from"]
+        index = self._track_index_at(pos.y())
+        if self._drag["edge"] is None and index is not None and index != self._drag["track"]:
+            self._drag["track"] = index
+            self._drag["moved"] = True
+        if abs(distance) >= DRAG_THRESHOLD:
+            self._drag["moved"] = True
+        self._drag["shift"] = distance / self.pixels_per_second()
+        self.update()
+
+    def _clip_under(self, pos: QPointF) -> tuple:
+        """(piste, clip, bord) sous la souris."""
+        for index, (track, row) in enumerate(self.track_rects()):
+            for clip in track["clips"]:
+                rect = self.clip_rect(clip, row)
+                if not rect.contains(pos):
+                    continue
+                edge = None
+                if rect.width() > 4 * EDGE_WIDTH and not track.get("locked"):
+                    if pos.x() < rect.left() + EDGE_WIDTH:
+                        edge = "start"
+                    elif pos.x() > rect.right() - EDGE_WIDTH:
+                        edge = "end"
+                return index, clip, edge
+        return None, None, None
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasFormat(MEDIA_MIME_TYPE):
@@ -172,6 +245,7 @@ class TimelineView(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         self._paint_ruler(painter)
+        dragged = self.dragged_clip()
         for index, (track, row) in enumerate(self.track_rects()):
             painter.setPen(QPen(QColor(GREEN), 2) if index == self._drop_track else Qt.PenStyle.NoPen)
             painter.setBrush(QColor(ROW))
@@ -179,7 +253,10 @@ class TimelineView(QWidget):
             painter.save()
             painter.setClipRect(row)
             for clip in track["clips"]:
-                self._paint_clip(painter, clip, self.clip_rect(clip, row))
+                if dragged is None or clip is not self._drag["clip"]:
+                    self._paint_clip(painter, clip, self.clip_rect(clip, row), clip is self.selected)
+            if dragged is not None and index == self._drag["track"]:
+                self._paint_clip(painter, dragged, self.clip_rect(dragged, row), True)
             painter.restore()
         self._paint_playhead(painter)
 
@@ -203,9 +280,8 @@ class TimelineView(QWidget):
             painter.setPen(QColor(MUTED))
             painter.drawText(QPointF(x + 1, 11), mm_ss(second))
 
-    def _paint_clip(self, painter: QPainter, clip: dict, rect: QRectF):
+    def _paint_clip(self, painter: QPainter, clip: dict, rect: QRectF, selected: bool):
         kind = clip["kind"]
-        selected = clip is self.selected
         if kind == "video":
             background = mix(clip["color"], WHITE, 0.78)
             border = mix(clip["color"], WHITE, 0.6)

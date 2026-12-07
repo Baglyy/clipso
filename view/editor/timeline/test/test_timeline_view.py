@@ -279,3 +279,150 @@ def test_all_tracks_fit_in_height(timeline):
     timeline.set_tracks(tracks, 10)
     rows = [row for _, row in timeline.track_rects()]
     assert timeline.minimumHeight() >= rows[-1].bottom()
+
+
+def clip_rects(timeline, track_index):
+    track, row = list(timeline.track_rects())[track_index]
+    return [timeline.clip_rect(clip, row) for clip in track["clips"]]
+
+
+def drag(qtbot, timeline, start, end):
+    qtbot.mousePress(timeline, Qt.MouseButton.LeftButton, pos=start)
+    qtbot.mouseMove(timeline, pos=end)
+    qtbot.mouseRelease(timeline, Qt.MouseButton.LeftButton, pos=end)
+
+
+def test_drag_moves_clip(timeline, qtbot):
+    center = clip_rects(timeline, 0)[0].center().toPoint()
+    shift = round(2 * timeline.pixels_per_second())
+    with qtbot.waitSignal(timeline.clip_moved) as blocker:
+        drag(qtbot, timeline, center, center + QPoint(shift, 0))
+    clip, track_index, start = blocker.args
+    assert clip is timeline.tracks[0]["clips"][0]
+    assert track_index == 0
+    assert start == pytest.approx(2, abs=0.05)
+    assert clip["start"] == 0.0
+
+
+def test_drag_to_other_track(timeline, qtbot):
+    center = clip_rects(timeline, 0)[1].center().toPoint()
+    target = QPoint(center.x(), int(clip_rects(timeline, 2)[0].center().y()))
+    with qtbot.waitSignal(timeline.clip_moved) as blocker:
+        drag(qtbot, timeline, center, target)
+    assert blocker.args[1] == 2
+    assert blocker.args[2] == pytest.approx(6)
+
+
+def test_drag_outside_tracks_keeps_track(timeline, qtbot):
+    center = clip_rects(timeline, 0)[0].center().toPoint()
+    with qtbot.waitSignal(timeline.clip_moved) as blocker:
+        drag(qtbot, timeline, center, QPoint(center.x() + 100, 2))
+    assert blocker.args[1] == 0
+
+
+def test_drag_never_before_zero(timeline, qtbot):
+    center = clip_rects(timeline, 0)[0].center().toPoint()
+    with qtbot.waitSignal(timeline.clip_moved) as blocker:
+        drag(qtbot, timeline, center, center - QPoint(150, 0))
+    assert blocker.args[2] == 0
+
+
+def test_click_does_not_move_clip(timeline, qtbot):
+    center = clip_rects(timeline, 0)[0].center().toPoint()
+    with qtbot.assertNotEmitted(timeline.clip_moved):
+        drag(qtbot, timeline, center, center + QPoint(2, 0))
+
+
+def test_drag_edges_trims_clip(timeline, qtbot):
+    rect = clip_rects(timeline, 0)[1]
+    y = int(rect.center().y())
+    left, right = QPoint(int(rect.left()) + 2, y), QPoint(int(rect.right()) - 2, y)
+    with qtbot.waitSignal(timeline.clip_trimmed) as blocker:
+        drag(qtbot, timeline, left, left + QPoint(80, 0))
+    clip, edge, seconds = blocker.args
+    assert clip is timeline.tracks[0]["clips"][1]
+    assert edge == "start"
+    assert seconds == pytest.approx(6 + 80 / timeline.pixels_per_second())
+
+    with qtbot.waitSignal(timeline.clip_trimmed) as blocker:
+        drag(qtbot, timeline, right, right - QPoint(80, 0))
+    assert blocker.args[1] == "end"
+    assert blocker.args[2] == pytest.approx(10 - 80 / timeline.pixels_per_second())
+
+
+def test_small_clip_can_still_be_moved(timeline, qtbot):
+    timeline.tracks[0]["clips"][0]["duration"] = 0.2
+    rect = clip_rects(timeline, 0)[0]
+    center = rect.center().toPoint()
+    with qtbot.waitSignal(timeline.clip_moved):
+        drag(qtbot, timeline, center, center + QPoint(60, 0))
+
+
+def test_locked_track_is_not_dragged(timeline, qtbot):
+    timeline.tracks[0]["locked"] = True
+    center = clip_rects(timeline, 0)[0].center().toPoint()
+    with qtbot.assertNotEmitted(timeline.clip_moved):
+        drag(qtbot, timeline, center, center + QPoint(80, 0))
+    assert timeline.selected is timeline.tracks[0]["clips"][0]
+
+
+def test_dragged_clip_follows_mouse(timeline, qtbot):
+    track, row = next(timeline.track_rects())
+    clip = track["clips"][0]
+    before = timeline.clip_rect(clip, row)
+    center = before.center().toPoint()
+    qtbot.mousePress(timeline, Qt.MouseButton.LeftButton, pos=center)
+    qtbot.mouseMove(timeline, pos=center + QPoint(50, 0))
+    timeline.grab()
+    moved = timeline.clip_rect(timeline.dragged_clip(), row)
+    assert moved.left() == pytest.approx(before.left() + 50)
+    assert moved.width() == pytest.approx(before.width())
+    qtbot.mouseRelease(timeline, Qt.MouseButton.LeftButton, pos=center)
+    assert timeline.dragged_clip() is None
+
+
+def test_trimmed_clip_follows_mouse(timeline, qtbot):
+    track, row = next(timeline.track_rects())
+    rect = timeline.clip_rect(track["clips"][0], row)
+    edge = QPoint(int(rect.right()) - 2, int(rect.center().y()))
+    qtbot.mousePress(timeline, Qt.MouseButton.LeftButton, pos=edge)
+    qtbot.mouseMove(timeline, pos=edge - QPoint(50, 0))
+    timeline.grab()
+    trimmed = timeline.clip_rect(timeline.dragged_clip(), row)
+    assert trimmed.left() == pytest.approx(rect.left())
+    assert trimmed.right() == pytest.approx(rect.right() - 50)
+
+
+def test_new_tracks_cancel_drag(timeline, sample_tracks, qtbot):
+    center = clip_rects(timeline, 0)[0].center().toPoint()
+    qtbot.mousePress(timeline, Qt.MouseButton.LeftButton, pos=center)
+    timeline.set_tracks(sample_tracks, 10)
+    with qtbot.assertNotEmitted(timeline.clip_moved):
+        qtbot.mouseMove(timeline, pos=center + QPoint(80, 0))
+        qtbot.mouseRelease(timeline, Qt.MouseButton.LeftButton, pos=center + QPoint(80, 0))
+
+
+def test_right_click_does_not_drag(timeline, qtbot):
+    center = clip_rects(timeline, 0)[0].center().toPoint()
+    qtbot.mousePress(timeline, Qt.MouseButton.RightButton, pos=center)
+    assert timeline.selected is timeline.tracks[0]["clips"][0]
+    with qtbot.assertNotEmitted(timeline.clip_moved):
+        qtbot.mouseMove(timeline, pos=center + QPoint(80, 0))
+        qtbot.mouseRelease(timeline, Qt.MouseButton.RightButton, pos=center + QPoint(80, 0))
+
+
+def test_cursor_shows_edges(timeline, qtbot):
+    with qtbot.waitExposed(timeline):
+        timeline.show()
+    rect = clip_rects(timeline, 0)[0]
+    y = int(rect.center().y())
+    qtbot.mouseMove(timeline, pos=QPoint(int(rect.right()) - 2, y))
+    assert timeline.cursor().shape() == Qt.CursorShape.SizeHorCursor
+    qtbot.mouseMove(timeline, pos=rect.center().toPoint())
+    assert timeline.cursor().shape() == Qt.CursorShape.ArrowCursor
+
+
+def test_clear_selection(timeline, sample_tracks):
+    timeline.select(sample_tracks[0], sample_tracks[0]["clips"][0])
+    timeline.clear_selection()
+    assert timeline.selected is None

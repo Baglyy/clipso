@@ -96,8 +96,11 @@ class PropertiesPanel(QWidget):
         if checked:
             self._show_tab(tab)
 
+    def _available_tabs(self) -> set[str]:
+        return AVAILABLE_TABS[self.clip_kind] if self.clip_kind else set()
+
     def _show_tab(self, tab: str):
-        if tab in AVAILABLE_TABS[self.clip_kind]:
+        if tab in self._available_tabs():
             self.propertyStack.setCurrentIndex(TABS.index(tab))
             return
         icon_name, title, text, action = EMPTY_STATES[tab]
@@ -126,16 +129,28 @@ class PropertiesPanel(QWidget):
             f"{track['name']} · {mm_ss(start)} → {mm_ss(end)} · {seconds_text(clip['duration'])}"
         )
 
-        for name, button in self.tab_buttons.items():
-            available = name in AVAILABLE_TABS[kind]
-            button.setIcon(icon(TAB_ICONS[name], INK if available else FAINT))
-            button.setProperty("unavailable", not available)
-            # force Qt à réappliquer le QSS, qui dépend de la propriété « unavailable »
-            button.style().unpolish(button)
-            button.style().polish(button)
-
+        self._update_tab_buttons()
         tab = tab or DEFAULT_TAB[kind]
         if self.tab_buttons[tab].isChecked():
             self._show_tab(tab)
         else:
             self.tab_buttons[tab].setChecked(True)
+
+    def show_nothing(self):
+        self.clip_kind = None
+        self.selectionIconLabel.clear()
+        self.selectionNameLabel.setText("Aucun clip sélectionné")
+        self.selectionMetaLabel.clear()
+        self._update_tab_buttons()
+        for tab, button in self.tab_buttons.items():
+            if button.isChecked():
+                self._show_tab(tab)
+
+    def _update_tab_buttons(self):
+        for name, button in self.tab_buttons.items():
+            available = name in self._available_tabs()
+            button.setIcon(icon(TAB_ICONS[name], INK if available else FAINT))
+            button.setProperty("unavailable", not available)
+            # force Qt à réappliquer le QSS, qui dépend de la propriété « unavailable »
+            button.style().unpolish(button)
+            button.style().polish(button)

@@ -55,6 +55,10 @@ class AppController:
         self.editor.mediaPanel.media_activated.connect(self.place_media)
         self.editor.timeline.media_dropped.connect(self.drop_media)
         self.editor.timeline.clip_selected.connect(self.select_clip)
+        self.editor.timeline.clip_moved.connect(self.move_clip)
+        self.editor.timeline.clip_trimmed.connect(self.trim_clip)
+        self.editor.cut_requested.connect(self.cut_clip)
+        self.editor.delete_requested.connect(self.delete_clip)
         self.editor.timelinePanel.addTextButton.clicked.connect(self.add_text)
         self.editor.propertiesPanel.emptyActionButton.clicked.connect(self.add_text)
         self.editor.timelinePanel.track_hidden_toggled.connect(self.set_track_hidden)
@@ -140,6 +144,9 @@ class AppController:
         self.editor.previewPanel.set_format(project.aspect, project.resolution, project.fps)
         if selected_view_clip:
             self.editor.select_clip(selected_view_clip)
+        else:
+            self.selected_view_clip = None
+            self.editor.clear_selection()
 
     # Import
 
@@ -217,6 +224,54 @@ class AppController:
 
     def set_track_locked(self, index: int, locked: bool):
         self.project.tracks[index].locked = locked
+        self.editor.timeline.tracks[index]["locked"] = locked
+
+    def move_clip(self, view_clip: dict, track_index: int, start: float):
+        clip = self.view_clips.get(id(view_clip))
+        if clip is None:
+            return
+        try:
+            self.project.move(clip, self.project.tracks[track_index], start)
+        except ValueError as error:
+            QMessageBox.warning(self.window, "Timeline", str(error))
+            return
+        self.refresh()
+
+    def trim_clip(self, view_clip: dict, edge: str, seconds: float):
+        clip = self.view_clips.get(id(view_clip))
+        if clip is None:
+            return
+        try:
+            if edge == "start":
+                self.project.trim_start(clip, seconds)
+            else:
+                self.project.trim_end(clip, seconds)
+        except ValueError as error:
+            QMessageBox.warning(self.window, "Timeline", str(error))
+            return
+        self.refresh()
+
+    def cut_clip(self):
+        if self.selected_clip is None:
+            QMessageBox.information(self.window, "Timeline", "Sélectionnez d'abord le clip à couper.")
+            return
+        try:
+            self.selected_clip = self.project.cut(self.selected_clip, self.editor.timeline.position)
+        except ValueError as error:
+            QMessageBox.warning(self.window, "Timeline", str(error))
+            return
+        self.refresh()
+
+    def delete_clip(self):
+        if self.selected_clip is None:
+            return
+        try:
+            self.project.delete(self.selected_clip)
+        except ValueError as error:
+            QMessageBox.warning(self.window, "Timeline", str(error))
+            return
+        self.selected_clip = None
+        self.refresh()
 
     # Propriétés
 

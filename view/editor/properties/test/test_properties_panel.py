@@ -105,3 +105,21 @@ def test_set_values_fills_pages(panel):
     panel.set_values({"blur": {"kind": "radial", "intensity": 12, "feather": 5, "background": False}})
     assert panel.blurPage.values()["kind"] == "radial"
     assert panel.blurPage.blurIntensitySlider.value() == 12
+
+
+def test_show_nothing(panel):
+    panel.show_clip(TRACK, clip("video"), tab="blur")
+    panel.show_nothing()
+    assert panel.selectionNameLabel.text() == "Aucun clip sélectionné"
+    assert panel.selectionMetaLabel.text() == ""
+    assert panel.selectionIconLabel.pixmap().isNull()
+    assert panel.blurTabButton.isChecked()
+    assert panel.propertyStack.currentIndex() == EMPTY_PAGE
+    for button in panel.tab_buttons.values():
+        assert button.property("unavailable")
+
+
+def test_show_clip_after_nothing(panel):
+    panel.show_nothing()
+    panel.show_clip(TRACK, clip("audio"))
+    assert panel.propertyStack.currentIndex() == TABS.index("audio")
