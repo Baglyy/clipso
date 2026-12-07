@@ -245,14 +245,14 @@ def test_paint_effect_track(timeline, qtbot):
     timeline.repaint()
 
 
-def drop(timeline, x, y, media_index=1):
+def drop(timeline, x, y, media_index=1, duration=0.5):
     from PyQt6.QtCore import QMimeData, QPointF
     from PyQt6.QtGui import QDropEvent
 
     from view.editor.media.media_tile import MEDIA_MIME_TYPE
 
     mime = QMimeData()
-    mime.setData(MEDIA_MIME_TYPE, str(media_index).encode())
+    mime.setData(MEDIA_MIME_TYPE, f"{media_index}:{duration}".encode())
     event = QDropEvent(
         QPointF(x, y), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
     )
@@ -261,12 +261,55 @@ def drop(timeline, x, y, media_index=1):
 
 def test_drop_media_on_track(timeline, qtbot):
     rows = [row for _, row in timeline.track_rects()]
-    x = timeline.x_for(3.0)
+    # entre les deux clips de la piste vidéo (0-5 s et 6-10 s), il y a la place
+    x = timeline.x_for(5.2)
     with qtbot.waitSignal(timeline.media_dropped) as blocker:
-        drop(timeline, x, rows[1].center().y(), media_index=4)
+        drop(timeline, x, rows[0].center().y(), media_index=4)
     media_index, track_index, seconds = blocker.args
-    assert (media_index, track_index) == (4, 1)
-    assert seconds == pytest.approx(3.0, abs=0.1)
+    assert (media_index, track_index) == (4, 0)
+    assert seconds == pytest.approx(5.2, abs=0.1)
+
+
+def test_drop_on_taken_place_goes_after(timeline, qtbot):
+    rows = [row for _, row in timeline.track_rects()]
+    with qtbot.waitSignal(timeline.media_dropped) as blocker:
+        drop(timeline, timeline.x_for(3.0), rows[1].center().y(), duration=5)
+    assert blocker.args[2] == pytest.approx(10.0)
+
+
+def test_drop_after_last_clip_with_magnet_follows_it(timeline, qtbot):
+    timeline.set_tracks(timeline.tracks, 30)
+    rows = [row for _, row in timeline.track_rects()]
+    timeline.snapping = True
+    with qtbot.waitSignal(timeline.media_dropped) as blocker:
+        drop(timeline, timeline.x_for(20.0), rows[0].center().y(), duration=3)
+    assert blocker.args[2] == pytest.approx(10.0)
+    timeline.snapping = False
+    with qtbot.waitSignal(timeline.media_dropped) as blocker:
+        drop(timeline, timeline.x_for(20.0), rows[0].center().y(), duration=3)
+    assert blocker.args[2] == pytest.approx(20.0, abs=0.1)
+
+
+def test_drag_shows_where_media_will_land(timeline):
+    from PyQt6.QtCore import QMimeData, QPoint
+    from PyQt6.QtGui import QDragMoveEvent
+
+    from view.editor.media.media_tile import MEDIA_MIME_TYPE
+
+    mime = QMimeData()
+    mime.setData(MEDIA_MIME_TYPE, b"0:2")
+    row = list(timeline.track_rects())[1][1]
+    event = QDragMoveEvent(
+        QPoint(round(timeline.x_for(3.0)), round(row.center().y())),
+        Qt.DropAction.CopyAction,
+        mime,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    timeline.dragMoveEvent(event)
+    assert timeline._drop_ghost == (1, 10.0, 2.0)
+    timeline.dragLeaveEvent(None)
+    assert timeline._drop_ghost is None
 
 
 def test_drop_effect(timeline, qtbot):

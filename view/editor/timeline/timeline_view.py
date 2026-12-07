@@ -24,8 +24,15 @@ EDGE_WIDTH = 6
 DRAG_THRESHOLD = 4
 MIN_TRIM = 0.1
 SNAP_DISTANCE = 8  # en pixels, pour le magnétisme
+GREEN_GHOST = "#55468A57"  # vert transparent : la place du média qu'on dépose
 SCENE_MARK_SIZE = 13
 KEYFRAME_TICK = 8
+
+
+def media_mime(mime) -> tuple[int, float]:
+    """(index du média, durée en secondes) d'un média glissé depuis la bibliothèque."""
+    index, _, duration = bytes(mime.data(MEDIA_MIME_TYPE)).decode().partition(":")
+    return int(index), float(duration or 5)
 
 
 class TimelineView(QWidget):
@@ -52,6 +59,8 @@ class TimelineView(QWidget):
         self.offset = 0
         self._dragging_playhead = False
         self._drop_track = None
+        # (piste, début, durée) du média glissé depuis la bibliothèque, dessiné en vert
+        self._drop_ghost = None
         self._drag = None
         self.show_keyframes = True
         self.setAcceptDrops(True)
@@ -208,26 +217,41 @@ class TimelineView(QWidget):
         return clip
 
     def _snapped_shift(self, clip: dict, shift: float, edge: str | None) -> float:
-        if not self.snapping:
-            return shift
-        points = [0.0, self.position]
-        for track in self.tracks:
-            for other in track["clips"]:
-                if other is not self._drag["clip"]:
-                    points += [other["start"], other["start"] + other["duration"]]
         edges = []
         if edge != "end":
             edges.append(clip["start"] + shift)
         if edge != "start":
             edges.append(clip["start"] + clip["duration"] + shift)
-        best = None
-        for moved in edges:
-            for point in points:
-                if best is None or abs(point - moved) < abs(best):
-                    best = point - moved
-        if best is not None and abs(best) * self.pixels_per_second() <= SNAP_DISTANCE:
-            return shift + best
-        return shift
+        return shift + self._snap(edges, clip)
+
+    def _snap(self, edges: list[float], ignored: dict | None = None) -> float:
+        """Décalage à ajouter pour que l'un des bords colle à un autre clip ou à la tête de lecture."""
+        if not self.snapping:
+            return 0.0
+        points = [0.0, self.position]
+        for track in self.tracks:
+            for other in track["clips"]:
+                if other is not ignored:
+                    points += [other["start"], other["start"] + other["duration"]]
+        best = min((point - edge for edge in edges for point in points), key=abs, default=0.0)
+        return best if abs(best) * self.pixels_per_second() <= SNAP_DISTANCE else 0.0
+
+    def drop_start(self, track_index: int, seconds: float, duration: float) -> float:
+        """Où va un média lâché à seconds : à la suite du dernier clip (avec le magnétisme), collé
+        à un bord proche, et décalé si la place est prise (comme Track.free_start dans le modèle)."""
+        clips = sorted(self.tracks[track_index]["clips"], key=lambda clip: clip["start"])
+        end = max((clip["start"] + clip["duration"] for clip in clips), default=0.0)
+        if self.snapping and seconds >= end:
+            start = end
+        else:
+            start = max(0.0, seconds + self._snap([seconds, seconds + duration]))
+        for clip in clips:
+            if clip["start"] + clip["duration"] <= start:
+                continue
+            if clip["start"] >= start + duration:
+                break
+            start = clip["start"] + clip["duration"]
+        return start
 
     def _move_drag(self, pos: QPointF):
         distance = pos.x() - self._drag["from"]
@@ -262,22 +286,26 @@ class TimelineView(QWidget):
 
     def dragMoveEvent(self, event):
         index = self._track_index_at(event.position().y())
+        mime = event.mimeData()
         # un effet va toujours sur une piste Effets : on ne surligne pas la piste survolée
-        highlighted = None if event.mimeData().hasFormat(EFFECT_MIME_TYPE) else index
-        if highlighted != self._drop_track:
-            self._drop_track = highlighted
-            self.update()
+        self._drop_track = None if mime.hasFormat(EFFECT_MIME_TYPE) else index
+        self._drop_ghost = None
+        if index is not None and mime.hasFormat(MEDIA_MIME_TYPE):
+            _, duration = media_mime(mime)
+            start = self.drop_start(index, max(0.0, self.seconds_for(event.position().x())), duration)
+            self._drop_ghost = (index, start, duration)
+        self.update()
         if index is None:
             event.ignore()
         else:
             event.acceptProposedAction()
 
     def dragLeaveEvent(self, event):
-        self._drop_track = None
+        self._drop_track = self._drop_ghost = None
         self.update()
 
     def dropEvent(self, event):
-        self._drop_track = None
+        self._drop_track = self._drop_ghost = None
         self.update()
         index = self._track_index_at(event.position().y())
         if index is None:
@@ -288,7 +316,8 @@ class TimelineView(QWidget):
         if mime.hasFormat(EFFECT_MIME_TYPE):
             self.effect_dropped.emit(bytes(mime.data(EFFECT_MIME_TYPE)).decode(), seconds)
         else:
-            self.media_dropped.emit(int(bytes(mime.data(MEDIA_MIME_TYPE)).decode()), index, seconds)
+            media, duration = media_mime(mime)
+            self.media_dropped.emit(media, index, self.drop_start(index, seconds, duration))
 
     def _track_index_at(self, y: float) -> int | None:
         for index, (_, row) in enumerate(self.track_rects()):
@@ -319,6 +348,12 @@ class TimelineView(QWidget):
                     self._paint_clip(painter, clip, self.clip_rect(clip, row), clip is self.selected)
             if dragged is not None and index == self._drag["track"]:
                 self._paint_clip(painter, dragged, self.clip_rect(dragged, row), True)
+            if self._drop_ghost is not None and self._drop_ghost[0] == index:
+                _, start, duration = self._drop_ghost
+                ghost = self.clip_rect({"start": start, "duration": duration}, row)
+                painter.setPen(QPen(QColor(GREEN), 2))
+                painter.setBrush(QColor(GREEN_GHOST))
+                painter.drawRoundedRect(ghost, 8, 8)
             painter.restore()
         self._paint_playhead(painter)
 

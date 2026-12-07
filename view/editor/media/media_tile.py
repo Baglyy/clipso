@@ -121,7 +121,8 @@ class MediaTile(QFrame):
 
     def mime_data(self) -> QMimeData:
         mime = QMimeData()
-        mime.setData(MEDIA_MIME_TYPE, str(self.media["index"]).encode())
+        # la durée sert à la timeline pour montrer où le clip va tomber
+        mime.setData(MEDIA_MIME_TYPE, f"{self.media['index']}:{self.media.get('seconds', 5)}".encode())
         return mime
 
 

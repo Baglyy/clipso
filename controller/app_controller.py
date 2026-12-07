@@ -15,7 +15,7 @@ from controller.workers import EstimateWorker, ExportWorker, ImportWorker, Previ
 from model.effects import EFFECTS, TIMED_EFFECTS, effect_thumbnail
 from model.export import ExportSettings, image_box, preview_frame
 from model.media import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, Media
-from model.project import Project
+from model.project import IMAGE_DURATION, Project
 from model.project_file import EXTENSION, ProjectFileError, build_project, project_data, read, save
 from model.recent_projects import RecentProject, RecentProjects
 from model.settings import AudioSettings, Blur, Effect, Filters, ImageSettings, TextStyle
@@ -417,6 +417,7 @@ class AppController:
                     "name": media.name,
                     "kind": media.kind,
                     "duration": "" if media.kind == "image" else mm_ss(media.duration),
+                    "seconds": media.duration or IMAGE_DURATION,
                     "color": MEDIA_COLORS[index % len(MEDIA_COLORS)],
                     "thumbnail": thumbnails[id(media)],
                     "peaks": media.peaks,
