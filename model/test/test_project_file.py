@@ -191,3 +191,20 @@ def test_media_on_another_drive(project, tmp_path, monkeypatch):
     save(project, tmp_path / "projet.json")
     data = json.loads((tmp_path / "projet.json").read_text(encoding="utf-8"))
     assert data["media"][0]["relative"] is None
+
+
+def test_file_listed_twice_gives_one_media(project, tmp_path):
+    path = tmp_path / "projet.json"
+    save(project, path)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["media"].append(dict(data["media"][2]))
+    data["tracks"][1]["clips"][0]["media"] = 3
+    path.write_text(json.dumps(data), encoding="utf-8")
+    project_file = read(path)
+    logo = Media.from_file(project_file.media_paths[2])
+    media = [Media.from_file(project_file.media_paths[0]), Media.from_file(project_file.media_paths[1]), logo, logo]
+
+    reopened, removed = build_project(project_file, media)
+    assert removed == []
+    assert len(reopened.media) == 3 and reopened.media[2] is logo
+    assert reopened.tracks[1].clips[0].media is logo

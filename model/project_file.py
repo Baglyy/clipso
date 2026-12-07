@@ -142,6 +142,7 @@ def _media_path(media: dict, project_path: Path) -> Path:
 
 def build_project(project_file: ProjectFile, media: list[Media | None]) -> tuple[Project, list[str]]:
     """media : le média relu pour chaque entrée du fichier, ou None s'il est introuvable.
+    Deux entrées peuvent donner le même média (même fichier listé deux fois) : il n'est ajouté qu'une fois.
     Renvoie le projet et le nom des fichiers dont les clips ont été retirés."""
     data = project_file.data
     project = Project(
@@ -149,7 +150,7 @@ def build_project(project_file: ProjectFile, media: list[Media | None]) -> tuple
         aspect=data["aspect"],
         resolution=data["resolution"],
         fps=data["fps"],
-        media=[item for item in media if item is not None],
+        media=list({id(item): item for item in media if item is not None}.values()),
         tracks=[],
     )
     removed = []
