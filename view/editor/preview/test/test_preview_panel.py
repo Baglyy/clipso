@@ -1,6 +1,7 @@
 import pytest
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QImage
+from PyQt6.QtWidgets import QApplication
 
 from view.editor.preview.preview_panel import FPS, PreviewPanel
 from view.editor.preview.video_view import VideoView
@@ -99,7 +100,28 @@ def test_fit_menu_changes_button_text(panel):
 
 def test_set_time(panel):
     panel.set_time(65.5, 120)
-    assert panel.timecodeLabel.text() == "00:01:05:15 / 00:02:00:00"
+    # moins d'une heure : sans les heures, pour que le texte tienne
+    assert panel.timecodeLabel.text() == "01:05:15 / 02:00:00"
+    panel.set_time(65.5, 3725)
+    assert panel.timecodeLabel.text() == "00:01:05:15 / 01:02:05:00"
+
+
+def test_timecode_is_never_squeezed(panel, qtbot):
+    from main import load_style
+
+    previous = QApplication.instance().styleSheet()
+    load_style(QApplication.instance())
+    try:
+        # la fenêtre la plus petite de Clipso (1100 px) laisse environ 548 px à l'aperçu
+        panel.resize(548, 600)
+        panel.show()
+        panel.set_time(2.3, 180)
+        qtbot.wait(20)
+        label = panel.timecodeLabel
+        assert label.width() >= label.fontMetrics().horizontalAdvance(label.text())
+        assert panel.volumeSlider.width() >= 60
+    finally:
+        QApplication.instance().setStyleSheet(previous)
 
 
 def test_set_format_updates_label_and_aspect(panel):

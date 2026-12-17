@@ -3,12 +3,15 @@
 from datetime import datetime
 
 
-def timecode(seconds: float, fps: int) -> str:
-    """00:01:05:12 (heures:minutes:secondes:images)."""
+def timecode(seconds: float, fps: int, hours: bool = True) -> str:
+    """00:01:05:12 (heures:minutes:secondes:images), ou 01:05:12 sans les heures."""
     frames = int(round(seconds * fps))
     s, f = divmod(frames, fps)
     m, s = divmod(s, 60)
     h, m = divmod(m, 60)
+    if not hours:
+        # au-delà d'une heure, les minutes continuent (61:05:12) plutôt que de perdre l'heure
+        return f"{h * 60 + m:02d}:{s:02d}:{f:02d}"
     return f"{h:02d}:{m:02d}:{s:02d}:{f:02d}"
 
 
