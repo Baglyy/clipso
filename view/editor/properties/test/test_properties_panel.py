@@ -144,3 +144,26 @@ def test_empty_effect_tab_points_to_library(qtbot, panel):
     panel.show_clip(TRACK, clip("video"))
     qtbot.mouseClick(panel.effectTabButton, Qt.MouseButton.LeftButton)
     assert panel.emptyActionButton.text() == "Voir les effets"
+
+
+def test_tab_labels_fit_in_smallest_window(qtbot):
+    """Dans la plus petite fenêtre de Clipso, le panneau Propriétés fait environ 260 px :
+    les six onglets doivent garder leur texte entier (pas « Fi…es »)."""
+    from PyQt6.QtWidgets import QApplication
+
+    from main import load_style
+
+    previous = QApplication.instance().styleSheet()
+    load_style(QApplication.instance())
+    try:
+        panel = PropertiesPanel()
+        qtbot.addWidget(panel)
+        panel.resize(panel.minimumWidth(), 600)
+        panel.show()
+        qtbot.wait(20)
+        for button in panel.tab_buttons.values():
+            # 1 px de marge de chaque côté (clipso.qss) : avec moins de place, Qt raccourcit le texte
+            needed = button.fontMetrics().horizontalAdvance(button.text()) + 2
+            assert button.width() >= needed, (button.text(), button.width(), needed)
+    finally:
+        QApplication.instance().setStyleSheet(previous)
