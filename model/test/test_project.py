@@ -455,3 +455,44 @@ def test_new_video_track_accepts_media():
     track = project.add_track("overlay")
     clip = project.place(media("video", 2), track)
     assert track.clips == [clip]
+
+
+def test_added_tracks_can_be_deleted():
+    project = Project()
+    tracks = [project.add_track(kind) for kind in ("overlay", "audio", "effect")]
+    project.add_text(0)
+    tracks.append(project.tracks[1])  # la piste Texte, sous les effets
+    assert tracks[-1].kind == "text"
+    for track in tracks:
+        assert project.delete_track_problem(track) is None
+        project.delete_track(track)
+    assert [track.name for track in project.tracks] == ["Vidéo 2", "Vidéo 1", "Audio 1"]
+
+
+def test_deleting_a_track_removes_its_clips():
+    project = Project()
+    first_overlay = project.tracks[0]
+    project.add_track("overlay")
+    project.place(media("image", 0), first_overlay)
+    project.delete_track(first_overlay)
+    assert all(not track.clips for track in project.tracks)
+    # une autre piste vidéo reste : on peut encore ajouter une image
+    assert project.place(media("image", 0)).media.kind == "image"
+
+
+@pytest.mark.parametrize(("index", "message"), [(0, "piste vidéo"), (1, "vidéo principale"), (2, "piste audio")])
+def test_last_track_of_each_kind_is_kept(index, message):
+    project = Project()
+    track = project.tracks[index]
+    assert message in project.delete_track_problem(track)
+    with pytest.raises(ValueError, match=message):
+        project.delete_track(track)
+    assert track in project.tracks
+
+
+def test_locked_track_is_kept():
+    project = Project()
+    track = project.add_track("audio")
+    track.locked = True
+    with pytest.raises(ValueError, match="verrouillée"):
+        project.delete_track(track)

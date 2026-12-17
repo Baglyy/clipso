@@ -225,6 +225,25 @@ class Project:
             self.tracks.insert(above[0] if above else len(self.tracks), track)
         return track
 
+    def delete_track_problem(self, track: Track) -> str | None:
+        """Pourquoi la piste ne peut pas être supprimée, ou None si elle peut l'être."""
+        if track.locked:
+            return f"La piste {track.name} est verrouillée."
+        # place() pose chaque média sur la première piste de son type : il en faut toujours une
+        needed = {"video": "vidéo principale", "overlay": "vidéo", "audio": "audio"}
+        if track.kind in needed and sum(1 for other in self.tracks if other.kind == track.kind) == 1:
+            return (
+                f"Clipso a besoin d'au moins une piste {needed[track.kind]} : {track.name} ne peut pas être supprimée."
+            )
+        return None
+
+    def delete_track(self, track: Track):
+        """Supprime la piste et ses clips. Lève ValueError si elle doit être gardée."""
+        problem = self.delete_track_problem(track)
+        if problem:
+            raise ValueError(problem)
+        self.tracks = [other for other in self.tracks if other is not track]
+
     def add_text(self, start: float, text: str = "Votre texte") -> Clip:
         track = next((track for track in self.tracks if track.kind == "text"), None)
         if track is None:
