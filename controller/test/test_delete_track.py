@@ -82,3 +82,80 @@ def test_lock_updates_the_trash(controller, window, messages):
 
     header.lock_button.click()
     assert header.delete_problem is None
+
+
+def test_delete_key_deletes_selected_track(controller, window):
+    controller.new_project()
+    controller.add_track("audio")
+    editor = window.editor_page
+    panel = editor.timelinePanel
+    panel.headers[-1].clicked.emit()
+    assert controller.selected_track is controller.project.tracks[-1]
+    assert panel.headers[-1].property("selected") is True
+    assert panel.timelineSelectionLabel.text() == "Piste Audio 2"
+
+    editor.menu_actions["Supprimer"].trigger()  # touche Suppr
+    assert track_names(controller) == ["Vidéo 2", "Vidéo 1", "Audio 1"]
+    assert controller.selected_track is None
+    assert not any(header.property("selected") for header in panel.headers)
+
+
+def test_toolbar_trash_deletes_selected_track(controller, window):
+    controller.new_project()
+    controller.add_track("effect")
+    window.editor_page.timelinePanel.headers[0].clicked.emit()
+    window.editor_page.timelinePanel.deleteButton.click()
+    assert track_names(controller) == ["Vidéo 2", "Vidéo 1", "Audio 1"]
+
+
+def test_track_and_clip_are_never_both_selected(controller, window, media_files, qtbot):
+    controller.new_project()
+    import_files(controller, qtbot, [media_files["image"]])
+    controller.place_media(0)
+    editor = window.editor_page
+    panel = editor.timelinePanel
+
+    editor.select_clip(editor.timeline.tracks[0]["clips"][0])
+    panel.headers[2].clicked.emit()
+    assert controller.selected_clip is None and editor.timeline.selected is None
+    assert controller.selected_track is controller.project.tracks[2]
+
+    editor.select_clip(editor.timeline.tracks[0]["clips"][0])
+    assert controller.selected_track is None
+    assert not any(header.property("selected") for header in panel.headers)
+    # Suppr supprime alors le clip, pas une piste
+    editor.menu_actions["Supprimer"].trigger()
+    assert controller.project.tracks[0].clips == []
+    assert len(controller.project.tracks) == 3
+
+
+def test_selection_survives_refresh_and_kept_track_is_explained(controller, window, messages):
+    controller.new_project()
+    panel = window.editor_page.timelinePanel
+    panel.headers[1].clicked.emit()  # Vidéo 1, la piste principale
+    controller.refresh()
+    assert panel.headers[1].property("selected") is True
+    window.editor_page.menu_actions["Supprimer"].trigger()
+    assert "vidéo principale" in messages[0][1]
+    assert len(controller.project.tracks) == 3
+
+
+def test_undo_forgets_a_track_that_no_longer_exists(controller, window):
+    controller.new_project()
+    controller.add_track("audio")
+    window.editor_page.timelinePanel.headers[-1].clicked.emit()
+    controller.undo()  # la piste ajoutée disparaît
+    assert controller.selected_track is None
+    assert not any(header.property("selected") for header in window.editor_page.timelinePanel.headers)
+
+
+def test_identical_tracks_are_told_apart(controller, window):
+    controller.new_project()
+    first = controller.add_track("effect") or controller.project.tracks[0]
+    controller.project.tracks.insert(0, type(first)(first.name, first.kind))
+    controller.refresh()
+    window.editor_page.timelinePanel.headers[1].clicked.emit()
+    selected = controller.selected_track
+    window.editor_page.menu_actions["Supprimer"].trigger()
+    assert all(track is not selected for track in controller.project.tracks)
+    assert controller.project.tracks[0].kind == "effect"

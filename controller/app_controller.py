@@ -45,6 +45,7 @@ class AppController:
         self.open_worker = None
         self.selected_clip = None
         self.selected_view_clip = None
+        self.selected_track = None  # piste choisie en cliquant sur son en-tête (jamais en même temps qu'un clip)
         # copies du projet avant chaque modification, pour Annuler et Rétablir
         self.undo_stack = []
         self.redo_stack = []
@@ -93,8 +94,9 @@ class AppController:
         self.editor.rename_requested.connect(self.rename_project)
         self.editor.timelinePanel.add_track_requested.connect(self.add_track)
         self.editor.timelinePanel.track_delete_requested.connect(self.delete_track)
+        self.editor.timelinePanel.track_selected.connect(self.select_track)
         self.editor.propertiesPanel.imagePage.replace_requested.connect(self.replace_image)
-        self.editor.delete_requested.connect(self.delete_clip)
+        self.editor.delete_requested.connect(self.delete_selection)
         self.editor.timelinePanel.addTextButton.clicked.connect(self.add_text)
         self.editor.mediaPanel.effect_activated.connect(
             lambda kind: self.place_effect(kind, self.editor.timeline.position)
@@ -470,7 +472,17 @@ class AppController:
         else:
             self.selected_view_clip = None
             self.editor.clear_selection()
+        self.show_selected_track()
         self.update_save_status()
+
+    def show_selected_track(self):
+        """Remet en valeur la piste sélectionnée après une mise à jour de la timeline (si elle existe encore)."""
+        index = next((i for i, track in enumerate(self.project.tracks) if track is self.selected_track), None)
+        if index is None:
+            self.selected_track = None
+        else:
+            self.editor.timelinePanel.timelineSelectionLabel.setText(f"Piste {self.selected_track.name}")
+        self.editor.timelinePanel.select_track(index)
 
     # Import
 
@@ -560,6 +572,22 @@ class AppController:
         self.remember()
         self.project.tracks[index].hidden = hidden
         self.update_preview()
+
+    def select_track(self, index: int):
+        self.selected_track = self.project.tracks[index]
+        self.selected_clip = None
+        self.selected_view_clip = None
+        self.editor.clear_selection()
+        self.show_selected_track()
+        self.update_selection_box()
+
+    def delete_selection(self):
+        """Touche Suppr : la piste sélectionnée, sinon le clip sélectionné."""
+        if self.selected_track is not None:
+            # « is » : deux pistes vides de même nom sont égales pour une dataclass
+            self.delete_track(next(i for i, track in enumerate(self.project.tracks) if track is self.selected_track))
+        else:
+            self.delete_clip()
 
     def delete_track(self, index: int):
         track = self.project.tracks[index]
@@ -713,6 +741,8 @@ class AppController:
         clip = self.view_clips.get(id(view_clip))
         if clip is None:
             return
+        self.selected_track = None
+        self.editor.timelinePanel.select_track(None)
         self.selected_clip = clip
         self.selected_view_clip = view_clip
         text_values = asdict(clip.text_style)
