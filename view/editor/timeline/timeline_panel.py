@@ -18,6 +18,8 @@ class TimelinePanel(QWidget):
     track_hidden_toggled = pyqtSignal(int, bool)
     track_locked_toggled = pyqtSignal(int, bool)
     add_track_requested = pyqtSignal(str)  # "overlay", "audio" ou "effect"
+    track_delete_requested = pyqtSignal(int)
+    track_selected = pyqtSignal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -64,6 +66,11 @@ class TimelinePanel(QWidget):
         self.timelineScrollBar.setPageStep(self.timelineView.width())
         self.timelineScrollBar.setEnabled(overflow > 0)
 
+    def select_track(self, index: int | None):
+        """Met en valeur l'en-tête de la piste sélectionnée (None : aucune)."""
+        for position, header in enumerate(self.headers):
+            header.set_selected(position == index)
+
     def set_tracks(self, tracks: list[dict], duration: float):
         layout = self.trackHeadersLayout
         self.addTrackButton.setFixedHeight(RULER_HEIGHT)
@@ -72,12 +79,16 @@ class TimelinePanel(QWidget):
         while layout.count() > 1:
             item = layout.takeAt(1)
             if item.widget():
+                # cachée tout de suite : deleteLater seul la laisserait affichée par-dessus les nouvelles
+                item.widget().hide()
                 item.widget().deleteLater()
         self.headers = []
         for index, track in enumerate(tracks):
             header = TrackHeader(track, TRACK_HEIGHTS[track["kind"]])
             header.visibility_button.toggled.connect(lambda hidden, i=index: self.track_hidden_toggled.emit(i, hidden))
             header.lock_button.toggled.connect(lambda locked, i=index: self.track_locked_toggled.emit(i, locked))
+            header.delete_requested.connect(lambda i=index: self.track_delete_requested.emit(i))
+            header.clicked.connect(lambda i=index: self.track_selected.emit(i))
             layout.addWidget(header)
             self.headers.append(header)
         layout.addStretch()

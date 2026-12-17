@@ -8,11 +8,11 @@ from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import QFileDialog, QLabel, QMessageBox
 
 from controller import app_controller
-from controller.test.conftest import import_files
+from controller.test.conftest import add_overlay_track, import_files
 from model.media import Media
-from model.project import Project
 from model.project_file import read, save
 from model.recent_projects import RecentProject
+from model.test.conftest import project_with_overlay
 
 Button = QMessageBox.StandardButton
 projects_folder = app_controller.projects_folder
@@ -52,6 +52,7 @@ def place_video(controller, media_files, qtbot):
 
 def test_save_as_names_project_and_lists_it(controller, window, media_files, qtbot, save_path, tmp_path):
     controller.new_project()
+    add_overlay_track(controller)
     place_video(controller, media_files, qtbot)
     editor = window.editor_page
     assert editor.projectSavedLabel.text() == "· non enregistré"
@@ -70,6 +71,7 @@ def test_save_as_names_project_and_lists_it(controller, window, media_files, qtb
 
 def test_save_again_does_not_ask(controller, window, media_files, qtbot, save_path, tmp_path, monkeypatch):
     controller.new_project()
+    add_overlay_track(controller)
     place_video(controller, media_files, qtbot)
     controller.save()
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: pytest.fail("ne doit pas redemander"))
@@ -165,7 +167,7 @@ def saved_project(controller, media_files, qtbot, folder):
     """Projet enregistré dans folder, avec une copie de chaque média de test.
     Écrit sans passer par l'éditeur : l'aperçu ne lit jamais ces fichiers, que les tests peuvent déplacer."""
     folder.mkdir(exist_ok=True)
-    project = Project()
+    project = project_with_overlay()
     for path in media_files.values():
         media = Media.from_file(shutil.copy(path, folder / path.name))
         project.add_media(media)

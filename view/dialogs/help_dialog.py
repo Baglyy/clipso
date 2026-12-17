@@ -17,7 +17,7 @@ Cliquez dessus pour y amener la tête de lecture, puis coupez.</p>
 <table cellspacing="6">
 <tr><td><b>Espace</b></td><td>Lecture / pause</td></tr>
 <tr><td><b>C</b></td><td>Couper le clip à la tête de lecture</td></tr>
-<tr><td><b>Suppr</b></td><td>Supprimer le clip</td></tr>
+<tr><td><b>Suppr</b></td><td>Supprimer le clip ou la piste sélectionnés</td></tr>
 <tr><td><b>Ctrl+Z</b></td><td>Annuler</td></tr>
 <tr><td><b>Ctrl+Y</b> ou <b>Ctrl+Maj+Z</b></td><td>Rétablir</td></tr>
 <tr><td><b>Ctrl+N</b> / <b>Ctrl+O</b></td><td>Nouveau projet / ouvrir</td></tr>

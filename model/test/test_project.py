@@ -4,6 +4,7 @@ import pytest
 
 from model.media import Media
 from model.project import IMAGE_DURATION, MIN_DURATION, Clip, Project
+from model.test.conftest import project_with_overlay
 
 
 def media(kind: str, duration: float = 0.0, name: str = "fichier") -> Media:
@@ -13,7 +14,8 @@ def media(kind: str, duration: float = 0.0, name: str = "fichier") -> Media:
 def test_new_project_is_empty():
     project = Project()
     assert project.duration == 0
-    assert [track.kind for track in project.tracks] == ["overlay", "video", "audio"]
+    # pas de piste « Vidéo 2 » au départ : elle s'ajoute au besoin
+    assert [(track.name, track.kind) for track in project.tracks] == [("Vidéo 1", "video"), ("Audio 1", "audio")]
 
 
 @pytest.mark.parametrize(
@@ -51,6 +53,22 @@ def test_place_at_end_of_default_track():
     first = project.place(media("video", 4))
     second = project.place(media("video", 3))
     sound = project.place(media("audio", 10))
+    photo = project.place(media("image"))
+
+    # sans piste vidéo superposée, l'image se place à la suite sur la piste principale
+    assert project.tracks[0].clips == [first, second, photo]
+    assert second.start == 4 and photo.start == 7
+    assert project.tracks[1].clips == [sound]
+    assert photo.duration == IMAGE_DURATION
+    assert project.duration == 12
+    assert len(project.tracks) == 2
+
+
+def test_place_on_default_tracks_with_overlay():
+    project = project_with_overlay()
+    first = project.place(media("video", 4))
+    second = project.place(media("video", 3))
+    sound = project.place(media("audio", 10))
     logo = project.place(media("image"))
 
     assert project.tracks[1].clips == [first, second]
@@ -62,13 +80,13 @@ def test_place_at_end_of_default_track():
 
 
 def test_place_at_chosen_time():
-    project = Project()
+    project = project_with_overlay()
     clip = project.place(media("video", 2), project.tracks[1], 7.5)
     assert clip.start == 7.5
 
 
 def test_place_is_shifted_when_taken():
-    project = Project()
+    project = project_with_overlay()
     track = project.tracks[1]
     project.place(media("video", 4), track, 0)
     project.place(media("video", 2), track, 6)
@@ -78,14 +96,14 @@ def test_place_is_shifted_when_taken():
 
 
 def test_video_can_go_on_overlay_but_not_on_audio():
-    project = Project()
+    project = project_with_overlay()
     assert project.place(media("video", 1), project.tracks[0]).start == 0
     with pytest.raises(ValueError, match="Audio 1"):
         project.place(media("video", 1), project.tracks[2])
 
 
 def test_locked_track_is_refused():
-    project = Project()
+    project = project_with_overlay()
     project.tracks[1].locked = True
     with pytest.raises(ValueError, match="verrouillée"):
         project.place(media("video", 1))
@@ -105,7 +123,7 @@ def test_each_clip_has_its_own_settings():
 
 
 def test_add_text_creates_text_track():
-    project = Project()
+    project = project_with_overlay()
     first = project.add_text(2)
     second = project.add_text(10, "Fin")
     assert [track.kind for track in project.tracks] == ["text", "overlay", "video", "audio"]
@@ -138,7 +156,7 @@ def test_media_cannot_go_on_text_track():
 
 @pytest.fixture
 def edited():
-    project = Project()
+    project = project_with_overlay()
     project.place(media("video", 4))
     project.place(media("video", 6))
     return project
@@ -250,7 +268,7 @@ def test_move_to_wrong_track(edited):
 
 
 def test_move_text():
-    project = Project()
+    project = project_with_overlay()
     text = project.add_text(0)
     project.move(text, project.tracks[0], 8)
     assert text.start == 8
@@ -337,7 +355,7 @@ def test_move_to_locked_track(edited):
 
 
 def test_cut_piece_fits_back_in_its_place():
-    project = Project()
+    project = project_with_overlay()
     track = project.tracks[1]
     left = project.place(media("video", 3.1), track, 0.3)
     middle = project.cut(left, 1.1)
@@ -352,7 +370,7 @@ def test_cut_piece_fits_back_in_its_place():
 
 
 def test_add_effect_creates_effect_track_on_top():
-    project = Project()
+    project = project_with_overlay()
     project.add_text(0)
     effect = project.add_effect("vignette", 2)
     project.add_text(8)
@@ -394,7 +412,7 @@ def test_locked_effect_track_is_skipped():
 
 
 def test_effect_and_media_stay_on_their_tracks():
-    project = Project()
+    project = project_with_overlay()
     effect = project.add_effect("film", 0)
     with pytest.raises(ValueError, match="Effets"):
         project.place(media("image"), project.tracks[0])
@@ -432,7 +450,7 @@ def test_cut_flash_keeps_fades_at_the_ends():
 
 
 def test_add_tracks_in_the_right_place():
-    project = Project()
+    project = project_with_overlay()
     project.add_text(0)
     video = project.add_track("overlay")
     audio = project.add_track("audio")
@@ -457,6 +475,67 @@ def test_new_video_track_accepts_media():
     assert track.clips == [clip]
 
 
+def test_added_tracks_can_be_deleted():
+    project = project_with_overlay()
+    tracks = [project.add_track(kind) for kind in ("overlay", "audio", "effect")]
+    project.add_text(0)
+    tracks.append(project.tracks[1])  # la piste Texte, sous les effets
+    assert tracks[-1].kind == "text"
+    for track in tracks:
+        assert project.delete_track_problem(track) is None
+        project.delete_track(track)
+    assert [track.name for track in project.tracks] == ["Vidéo 2", "Vidéo 1", "Audio 1"]
+
+
+def test_deleting_a_track_removes_its_clips():
+    project = project_with_overlay()
+    first_overlay = project.tracks[0]
+    project.add_track("overlay")
+    project.place(media("image", 0), first_overlay)
+    project.delete_track(first_overlay)
+    assert all(not track.clips for track in project.tracks)
+    # une autre piste vidéo reste : on peut encore ajouter une image
+    assert project.place(media("image", 0)).media.kind == "image"
+
+
+def test_main_video_track_is_kept():
+    project = project_with_overlay()
+    track = project.tracks[1]
+    assert "piste principale" in project.delete_track_problem(track)
+    with pytest.raises(ValueError, match="piste principale"):
+        project.delete_track(track)
+    assert track in project.tracks
+
+
+def test_last_overlay_and_audio_tracks_can_be_deleted():
+    project = project_with_overlay()
+    project.delete_track(project.tracks[0])  # Vidéo 2
+    project.delete_track(project.tracks[-1])  # Audio 1
+    assert [track.name for track in project.tracks] == ["Vidéo 1"]
+
+    # une image va alors sur la piste principale, sans créer de piste
+    image = project.place(media("image", 0))
+    assert project.track_of(image).name == "Vidéo 1"
+    # un son recrée une piste audio
+    sound = project.place(media("audio", 3))
+    assert project.track_of(sound).name == "Audio 1"
+    assert [track.name for track in project.tracks] == ["Vidéo 1", "Audio 1"]
+
+
+def test_image_still_prefers_overlay_track():
+    project = project_with_overlay()
+    assert project.track_of(project.place(media("image", 0))).kind == "overlay"
+    assert project.track_of(project.place(media("video", 2))).kind == "video"
+
+
+def test_locked_track_is_kept():
+    project = Project()
+    track = project.add_track("audio")
+    track.locked = True
+    with pytest.raises(ValueError, match="verrouillée"):
+        project.delete_track(track)
+
+
 def test_cut_keeps_cross_fades_at_the_ends(edited):
     video = edited.tracks[1].clips[0]
     video.filters.fade_in, video.filters.fade_out = 0.5, 0.8
@@ -466,7 +545,7 @@ def test_cut_keeps_cross_fades_at_the_ends(edited):
 
 
 def test_image_dropped_on_video_goes_above():
-    project = Project()
+    project = project_with_overlay()
     overlay, main = project.tracks[0], project.tracks[1]
     project.place(media("video", 10), main)
     first = project.place(media("image"), main, 4)
@@ -480,7 +559,7 @@ def test_image_dropped_on_video_goes_above():
 
 
 def test_image_moved_onto_video_stays_above():
-    project = Project()
+    project = project_with_overlay()
     overlay, main = project.tracks[0], project.tracks[1]
     project.place(media("video", 10), main)
     image = project.place(media("image"), overlay, 12)
@@ -489,3 +568,13 @@ def test_image_moved_onto_video_stays_above():
     # décalage plus petit que sa durée : pas de piste créée pour rien
     project.move(image, main, 4)
     assert project.track_of(image) is overlay and image.start == 4
+
+
+def test_image_dropped_on_busy_video_creates_track_above():
+    """Nouveau projet (sans Vidéo 2) : une image déposée sur la vidéo crée la piste au-dessus."""
+    project = Project()
+    main = project.tracks[0]
+    project.place(media("video", 10), main)
+    image = project.place(media("image"), main, 4)
+    assert project.track_of(image).name == "Vidéo 2" and image.start == 4
+    assert [track.name for track in project.tracks] == ["Vidéo 2", "Vidéo 1", "Audio 1"]

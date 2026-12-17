@@ -90,7 +90,8 @@ class Project:
     fps: int = 30
     media: list[Media] = field(default_factory=list)
     tracks: list[Track] = field(
-        default_factory=lambda: [Track("Vidéo 2", "overlay"), Track("Vidéo 1", "video"), Track("Audio 1", "audio")]
+        # une piste vidéo de plus (pour superposer une image, par exemple) s'ajoute avec « Ajouter une piste »
+        default_factory=lambda: [Track("Vidéo 1", "video"), Track("Audio 1", "audio")]
     )
 
     @property
@@ -119,7 +120,7 @@ class Project:
         sauf une image déposée sur une piste : elle va au-dessus, au même moment."""
         accepted = TRACKS_FOR_MEDIA[media.kind]
         if track is None:
-            track = next(track for track in self.tracks if track.kind == accepted[0])
+            track = self.default_track(accepted)
         if track.kind not in accepted:
             raise ValueError(f"{media.name} ne peut pas aller sur la piste {track.name}.")
         if track.locked:
@@ -241,6 +242,31 @@ class Project:
             above = [i for i, other in enumerate(self.tracks) if other.kind in ("video", "overlay")]
             self.tracks.insert(above[0] if above else len(self.tracks), track)
         return track
+
+    def default_track(self, accepted: tuple[str, ...]) -> Track:
+        """Première piste qui accepte le média, dans l'ordre de préférence (une image : Vidéo 2, sinon Vidéo 1).
+        S'il n'y en a plus (pistes supprimées), une nouvelle est créée."""
+        for kind in accepted:
+            track = next((track for track in self.tracks if track.kind == kind), None)
+            if track is not None:
+                return track
+        # la piste principale ("video") ne se recrée pas : une piste vidéo ordinaire la remplace
+        return self.add_track("overlay" if accepted[0] == "video" else accepted[0])
+
+    def delete_track_problem(self, track: Track) -> str | None:
+        """Pourquoi la piste ne peut pas être supprimée, ou None si elle peut l'être."""
+        if track.locked:
+            return f"La piste {track.name} est verrouillée."
+        if track.kind == "video":
+            return f"{track.name} est la piste principale du montage : elle ne peut pas être supprimée."
+        return None
+
+    def delete_track(self, track: Track):
+        """Supprime la piste et ses clips. Lève ValueError si elle doit être gardée."""
+        problem = self.delete_track_problem(track)
+        if problem:
+            raise ValueError(problem)
+        self.tracks = [other for other in self.tracks if other is not track]
 
     def add_text(self, start: float, text: str = "Votre texte") -> Clip:
         track = next((track for track in self.tracks if track.kind == "text"), None)

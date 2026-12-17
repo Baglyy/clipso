@@ -49,6 +49,7 @@ class AppController:
         self.open_worker = None
         self.selected_clip = None
         self.selected_view_clip = None
+        self.selected_track = None  # piste choisie en cliquant sur son en-tête (jamais en même temps qu'un clip)
         # copies du projet avant chaque modification, pour Annuler et Rétablir
         self.undo_stack = []
         self.redo_stack = []
@@ -99,8 +100,10 @@ class AppController:
         self.editor.redo_requested.connect(self.redo)
         self.editor.rename_requested.connect(self.rename_project)
         self.editor.timelinePanel.add_track_requested.connect(self.add_track)
+        self.editor.timelinePanel.track_delete_requested.connect(self.delete_track)
+        self.editor.timelinePanel.track_selected.connect(self.select_track)
         self.editor.propertiesPanel.imagePage.replace_requested.connect(self.replace_image)
-        self.editor.delete_requested.connect(self.delete_clip)
+        self.editor.delete_requested.connect(self.delete_selection)
         self.editor.timelinePanel.addTextButton.clicked.connect(self.add_text)
         self.editor.mediaPanel.effect_activated.connect(
             lambda kind: self.place_effect(kind, self.editor.timeline.position)
@@ -460,7 +463,14 @@ class AppController:
                 if clip is self.selected_clip:
                     selected_view_clip = view_clip
             tracks.append(
-                {"name": track.name, "kind": track.kind, "hidden": track.hidden, "locked": track.locked, "clips": clips}
+                {
+                    "name": track.name,
+                    "kind": track.kind,
+                    "hidden": track.hidden,
+                    "locked": track.locked,
+                    "clips": clips,
+                    "delete_problem": project.delete_track_problem(track),
+                }
             )
 
         # avant load_project, qui demande l'image courante : sinon elle serait calculée avec l'ancien projet
@@ -473,7 +483,17 @@ class AppController:
         else:
             self.selected_view_clip = None
             self.editor.clear_selection()
+        self.show_selected_track()
         self.update_save_status()
+
+    def show_selected_track(self):
+        """Remet en valeur la piste sélectionnée après une mise à jour de la timeline (si elle existe encore)."""
+        index = next((i for i, track in enumerate(self.project.tracks) if track is self.selected_track), None)
+        if index is None:
+            self.selected_track = None
+        else:
+            self.editor.timelinePanel.timelineSelectionLabel.setText(f"Piste {self.selected_track.name}")
+        self.editor.timelinePanel.select_track(index)
 
     # Import
 
@@ -565,9 +585,51 @@ class AppController:
         self.project.tracks[index].hidden = hidden
         self.update_preview()
 
+    def select_track(self, index: int):
+        self.selected_track = self.project.tracks[index]
+        self.selected_clip = None
+        self.selected_view_clip = None
+        self.editor.clear_selection()
+        self.show_selected_track()
+        self.update_selection_box()
+
+    def delete_selection(self):
+        """Touche Suppr : la piste sélectionnée, sinon le clip sélectionné."""
+        if self.selected_track is not None:
+            # « is » : deux pistes vides de même nom sont égales pour une dataclass
+            self.delete_track(next(i for i, track in enumerate(self.project.tracks) if track is self.selected_track))
+        else:
+            self.delete_clip()
+
+    def delete_track(self, index: int):
+        track = self.project.tracks[index]
+        problem = self.project.delete_track_problem(track)
+        if problem:
+            QMessageBox.warning(self.window, "Timeline", problem)
+            return
+        if track.clips:
+            count = len(track.clips)
+            clips = "1 clip" if count == 1 else f"{count} clips"
+            answer = QMessageBox.question(
+                self.window,
+                "Supprimer la piste",
+                f"La piste « {track.name} » contient {clips}. Les supprimer avec la piste ?\n\n"
+                "Vous pourrez revenir en arrière avec Annuler (Ctrl+Z).",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self.remember()
+        self.project.delete_track(track)
+        if self.selected_clip is not None and any(clip is self.selected_clip for clip in track.clips):
+            self.selected_clip = None
+        self.refresh()
+
     def set_track_locked(self, index: int, locked: bool):
-        self.project.tracks[index].locked = locked
+        track = self.project.tracks[index]
+        track.locked = locked
         self.editor.timeline.tracks[index]["locked"] = locked
+        # la corbeille de l'en-tête suit le verrou, sans reconstruire toute la timeline
+        self.editor.timelinePanel.headers[index].set_delete_problem(self.project.delete_track_problem(track))
         self.update_save_status()
 
     def move_clip(self, view_clip: dict, track_index: int, start: float):
@@ -691,6 +753,8 @@ class AppController:
         clip = self.view_clips.get(id(view_clip))
         if clip is None:
             return
+        self.selected_track = None
+        self.editor.timelinePanel.select_track(None)
         self.selected_clip = clip
         self.selected_view_clip = view_clip
         self.show_settings(clip)

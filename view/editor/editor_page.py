@@ -107,7 +107,8 @@ class EditorPage(QWidget):
                 ("Rétablir", Key.Redo, self.redo_requested.emit),
                 None,
                 ("Couper le clip", "C", self.cut_requested.emit),
-                ("Supprimer le clip", Key.Delete, self.delete_requested.emit),
+                # le clip ou la piste sélectionnés
+                ("Supprimer", Key.Delete, self.delete_requested.emit),
             ],
             self.viewMenuButton: [
                 ("Zoom avant", Key.ZoomIn, zoom.zoomInButton.click),

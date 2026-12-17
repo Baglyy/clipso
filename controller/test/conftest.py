@@ -54,3 +54,10 @@ def import_files(controller, qtbot, paths):
     controller.add_media([str(path) for path in paths])
     if controller.import_worker is not None:
         qtbot.waitUntil(lambda: controller.import_worker is None, timeout=30_000)
+
+
+def add_overlay_track(controller):
+    """Ajoute la piste « Vidéo 2 » au-dessus de la piste principale, sans entrée dans l'historique Annuler :
+    pistes [Vidéo 2, Vidéo 1, Audio 1]. Pour les tests d'images en surimpression."""
+    controller.project.add_track("overlay")
+    controller.refresh()
