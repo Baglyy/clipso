@@ -63,3 +63,8 @@ def test_file_size(size, expected):
 )
 def test_when(moment, expected):
     assert when(moment, datetime(2026, 12, 7, 18, 0)) == expected
+
+
+@pytest.mark.parametrize(("seconds", "expected"), [(0, "00:00:00"), (65.5, "01:05:15"), (3725, "62:05:00")])
+def test_timecode_without_hours(seconds, expected):
+    assert timecode(seconds, 30, hours=False) == expected

@@ -85,7 +85,11 @@ class PreviewPanel(QWidget):
         self.videoView.set_zoom(ZOOMS[label])
 
     def set_time(self, position: float, duration: float):
-        self.timecodeLabel.setText(f"{timecode(position, self.fps)} / {timecode(duration, self.fps)}")
+        # les heures seulement pour un montage d'au moins une heure : sinon le texte est coupé sur un petit écran
+        hours = duration >= 3600
+        self.timecodeLabel.setText(f"{timecode(position, self.fps, hours)} / {timecode(duration, self.fps, hours)}")
+        # jamais écrasé : c'est la barre de volume qui rétrécit quand la place manque
+        self.timecodeLabel.setMinimumWidth(self.timecodeLabel.sizeHint().width())
 
     def show_image(self, image):
         self.videoView.show_image(image)
