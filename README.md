@@ -11,7 +11,7 @@ On l'a développé à deux pour les ressources R5.A.05 (Programmation avancée) 
 ## Ce qu'on peut faire
 
 - **Importer** des vidéos, des sons et des images
-- **Monter** sur plusieurs pistes : déplacer, couper, rogner et supprimer des clips, avec un magnétisme pour les coller entre eux
+- **Monter** sur plusieurs pistes : déplacer, couper, rogner et supprimer des clips
 - **Voir les keyframes** d'une vidéo sur la timeline : les images clés du codec (traits blancs) et les changements de plan (losanges verts)
 - **Retoucher un clip** : filtres de couleur, flou, volume, fondus, et pour les images position, taille, rotation, opacité et mode de fusion
 - **Ajouter du texte**, avec une animation si on veut

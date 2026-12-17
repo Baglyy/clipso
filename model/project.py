@@ -115,7 +115,8 @@ class Project:
         self.media.append(media)
 
     def place(self, media: Media, track: Track | None = None, start: float | None = None) -> Clip:
-        """Pose le média sur une piste (par défaut à la fin de sa piste). Si la place est prise, le clip est décalé."""
+        """Pose le média sur une piste (par défaut à la fin de sa piste). Si la place est prise, le clip est décalé,
+        sauf une image déposée sur une piste : elle va au-dessus, au même moment."""
         accepted = TRACKS_FOR_MEDIA[media.kind]
         if track is None:
             track = next(track for track in self.tracks if track.kind == accepted[0])
@@ -124,10 +125,21 @@ class Project:
         if track.locked:
             raise ValueError(f"La piste {track.name} est verrouillée.")
         duration = media.duration or IMAGE_DURATION
+        if media.kind == "image" and start is not None:
+            track = self._track_above(track, max(0.0, start), duration)
         start = track.end if start is None else max(0.0, start)
         clip = Clip(track.free_start(start, duration), duration, media)
         track.clips.append(clip)
         return clip
+
+    def _track_above(self, track: Track, start: float, duration: float) -> Track:
+        """La piste elle-même si elle est libre à start, sinon une piste vidéo au-dessus (créée s'il n'y en a pas)."""
+        index = next(i for i, other in enumerate(self.tracks) if other is track)
+        above = [t for t in reversed(self.tracks[:index]) if t.kind == "overlay" and not t.locked and not t.hidden]
+        for candidate in [track, *above]:
+            if candidate.free_start(start, duration) == start:
+                return candidate
+        return self.add_track("overlay")
 
     def track_of(self, clip: Clip) -> Track:
         for track in self.tracks:
@@ -176,7 +188,10 @@ class Project:
                 raise ValueError(f"{clip.name} ne peut pas aller sur la piste {track.name}.")
             if track.locked:
                 raise ValueError(f"La piste {track.name} est verrouillée.")
+        # avant de chercher une place : le clip ne doit pas se gêner lui-même
         old_track.clips = [other for other in old_track.clips if other is not clip]
+        if track is not old_track and clip.kind == "image":
+            track = self._track_above(track, max(0.0, start), clip.duration)
         clip.start = track.free_start(max(0.0, start), clip.duration)
         track.clips.append(clip)
 

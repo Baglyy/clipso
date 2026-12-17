@@ -463,3 +463,29 @@ def test_cut_keeps_cross_fades_at_the_ends(edited):
     right = edited.cut(video, video.start + video.duration / 2)
     assert (video.filters.fade_in, video.filters.fade_out) == (0.5, 0)
     assert (right.filters.fade_in, right.filters.fade_out) == (0, 0.8)
+
+
+def test_image_dropped_on_video_goes_above():
+    project = Project()
+    overlay, main = project.tracks[0], project.tracks[1]
+    project.place(media("video", 10), main)
+    first = project.place(media("image"), main, 4)
+    assert project.track_of(first) is overlay and first.start == 4
+    # Vidéo 2 est prise à ce moment : nouvelle piste au-dessus
+    second = project.place(media("image"), main, 5)
+    assert second.start == 5 and project.track_of(second) is project.tracks[0]
+    assert [track.name for track in project.tracks[:3]] == ["Vidéo 3", "Vidéo 2", "Vidéo 1"]
+    # à un endroit libre, l'image reste sur la piste visée
+    assert project.track_of(project.place(media("image"), main, 10)) is main
+
+
+def test_image_moved_onto_video_stays_above():
+    project = Project()
+    overlay, main = project.tracks[0], project.tracks[1]
+    project.place(media("video", 10), main)
+    image = project.place(media("image"), overlay, 12)
+    project.move(image, main, 3)
+    assert project.track_of(image) is overlay and image.start == 3
+    # décalage plus petit que sa durée : pas de piste créée pour rien
+    project.move(image, main, 4)
+    assert project.track_of(image) is overlay and image.start == 4
