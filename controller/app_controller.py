@@ -92,6 +92,7 @@ class AppController:
         self.editor.redo_requested.connect(self.redo)
         self.editor.rename_requested.connect(self.rename_project)
         self.editor.timelinePanel.add_track_requested.connect(self.add_track)
+        self.editor.timelinePanel.track_delete_requested.connect(self.delete_track)
         self.editor.propertiesPanel.imagePage.replace_requested.connect(self.replace_image)
         self.editor.delete_requested.connect(self.delete_clip)
         self.editor.timelinePanel.addTextButton.clicked.connect(self.add_text)
@@ -449,7 +450,14 @@ class AppController:
                 if clip is self.selected_clip:
                     selected_view_clip = view_clip
             tracks.append(
-                {"name": track.name, "kind": track.kind, "hidden": track.hidden, "locked": track.locked, "clips": clips}
+                {
+                    "name": track.name,
+                    "kind": track.kind,
+                    "hidden": track.hidden,
+                    "locked": track.locked,
+                    "clips": clips,
+                    "delete_problem": project.delete_track_problem(track),
+                }
             )
 
         # avant load_project, qui demande l'image courante : sinon elle serait calculée avec l'ancien projet
@@ -553,9 +561,35 @@ class AppController:
         self.project.tracks[index].hidden = hidden
         self.update_preview()
 
+    def delete_track(self, index: int):
+        track = self.project.tracks[index]
+        problem = self.project.delete_track_problem(track)
+        if problem:
+            QMessageBox.warning(self.window, "Timeline", problem)
+            return
+        if track.clips:
+            count = len(track.clips)
+            clips = "1 clip" if count == 1 else f"{count} clips"
+            answer = QMessageBox.question(
+                self.window,
+                "Supprimer la piste",
+                f"La piste « {track.name} » contient {clips}. Les supprimer avec la piste ?\n\n"
+                "Vous pourrez revenir en arrière avec Annuler (Ctrl+Z).",
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self.remember()
+        self.project.delete_track(track)
+        if self.selected_clip is not None and any(clip is self.selected_clip for clip in track.clips):
+            self.selected_clip = None
+        self.refresh()
+
     def set_track_locked(self, index: int, locked: bool):
-        self.project.tracks[index].locked = locked
+        track = self.project.tracks[index]
+        track.locked = locked
         self.editor.timeline.tracks[index]["locked"] = locked
+        # la corbeille de l'en-tête suit le verrou, sans reconstruire toute la timeline
+        self.editor.timelinePanel.headers[index].set_delete_problem(self.project.delete_track_problem(track))
         self.update_save_status()
 
     def move_clip(self, view_clip: dict, track_index: int, start: float):
