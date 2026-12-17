@@ -90,7 +90,8 @@ class Project:
     fps: int = 30
     media: list[Media] = field(default_factory=list)
     tracks: list[Track] = field(
-        default_factory=lambda: [Track("Vidéo 2", "overlay"), Track("Vidéo 1", "video"), Track("Audio 1", "audio")]
+        # une piste vidéo de plus (pour superposer une image, par exemple) s'ajoute avec « Ajouter une piste »
+        default_factory=lambda: [Track("Vidéo 1", "video"), Track("Audio 1", "audio")]
     )
 
     @property

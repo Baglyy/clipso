@@ -4,6 +4,7 @@ import pytest
 from model.media import Media
 from model.preview import SAMPLE_RATE, AudioRenderer, PreviewRenderer
 from model.project import Project
+from model.test.conftest import project_with_overlay
 
 
 @pytest.fixture
@@ -72,7 +73,7 @@ def audio():
 
 @pytest.fixture
 def sound_project(media_files):
-    project = Project()
+    project = project_with_overlay()
     media = Media.from_file(media_files["audio"])
     project.add_media(media)
     project.place(media, start=1.0)

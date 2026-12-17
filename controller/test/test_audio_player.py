@@ -127,6 +127,7 @@ def test_changes_during_playback_are_heard(player, project, sinks, qtbot):
     player.set_project(project)
     player.play(0)
     qtbot.waitUntil(lambda: len(player.worker.renderer.sounds) == 1, timeout=30_000)
-    project.tracks[2].clips[0].audio.muted = True
+    sound_track = next(track for track in project.tracks if track.kind == "audio")
+    sound_track.clips[0].audio.muted = True
     player.set_project(project)
     qtbot.waitUntil(lambda: player.worker.renderer.sounds == [], timeout=30_000)

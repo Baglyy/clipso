@@ -6,7 +6,7 @@ from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
 
 from controller.app_controller import clip_marks, clip_peaks, to_qimage
-from controller.test.conftest import import_files
+from controller.test.conftest import add_overlay_track, import_files
 from model.export import ExportSettings, export
 from model.media import Media
 from model.project import Clip
@@ -28,6 +28,7 @@ def test_create_project_with_chosen_format(controller, window, qtbot):
 
 
 def test_import_goes_to_library_only(controller, window, media_files, qtbot):
+    add_overlay_track(controller)
     import_files(controller, qtbot, media_files.values())
 
     tiles = window.editor_page.mediaPanel.tiles
@@ -86,6 +87,7 @@ def test_double_click_places_media(controller, window, media_files, qtbot):
 
 
 def test_drop_places_media_at_time(controller, window, media_files, qtbot):
+    add_overlay_track(controller)
     import_files(controller, qtbot, [media_files["image"]])
     window.editor_page.timeline.media_dropped.emit(0, 1, 2.5)
     clip = controller.project.tracks[1].clips[0]
@@ -94,6 +96,7 @@ def test_drop_places_media_at_time(controller, window, media_files, qtbot):
 
 
 def test_drop_on_wrong_track(controller, media_files, qtbot, messages):
+    add_overlay_track(controller)
     import_files(controller, qtbot, [media_files["image"]])
     controller.drop_media(0, 2, 0)
     assert controller.project.duration == 0
@@ -102,6 +105,7 @@ def test_drop_on_wrong_track(controller, media_files, qtbot, messages):
 
 def test_track_buttons_update_model(controller, window, media_files, qtbot):
     controller.new_project()
+    add_overlay_track(controller)
     panel = window.editor_page.timelinePanel
     panel.headers[0].visibility_button.click()
     panel.headers[2].lock_button.click()
@@ -112,6 +116,7 @@ def test_track_buttons_update_model(controller, window, media_files, qtbot):
 
 
 def test_select_clip_shows_its_settings(controller, window, media_files, qtbot):
+    add_overlay_track(controller)
     import_files(controller, qtbot, [media_files["audio"], media_files["image"]])
     sound = controller.project.place(controller.project.media[0])
     sound.audio.volume = 42
@@ -130,6 +135,7 @@ def test_select_clip_shows_its_settings(controller, window, media_files, qtbot):
 
 
 def test_settings_are_saved_in_model(controller, window, media_files, qtbot):
+    add_overlay_track(controller)
     import_files(controller, qtbot, [media_files["video"]])
     clip = controller.project.place(controller.project.media[0])
     controller.refresh()
@@ -439,6 +445,7 @@ def test_selection_box_only_for_visible_image(controller, window, media_files, q
 @pytest.fixture
 def two_videos(controller, media_files, qtbot):
     controller.new_project()
+    add_overlay_track(controller)
     import_files(controller, qtbot, [media_files["video"]])
     controller.place_media(0)
     controller.place_media(0)
@@ -618,6 +625,7 @@ def test_clip_marks_follow_cut_and_trim():
 
 def test_video_clips_show_keyframes(controller, window, media_files, qtbot):
     controller.new_project()
+    add_overlay_track(controller)
     import_files(controller, qtbot, [media_files["video"]])
     media = controller.project.media[0]
     media.scenes = [0.5]

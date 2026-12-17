@@ -7,11 +7,12 @@ import pytest
 from model.media import Media
 from model.project import Clip, Project
 from model.project_file import ProjectFileError, build_project, project_data, read, save
+from model.test.conftest import project_with_overlay
 
 
 @pytest.fixture
 def project(media_files):
-    project = Project(aspect="9:16", resolution=720, fps=25)
+    project = project_with_overlay(aspect="9:16", resolution=720, fps=25)
     for path in media_files.values():
         media = Media.from_file(path)
         project.add_media(media)

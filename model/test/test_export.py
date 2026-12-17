@@ -16,11 +16,12 @@ from model.export import (
 )
 from model.media import Media
 from model.project import Clip, Project
+from model.test.conftest import project_with_overlay
 
 
 @pytest.fixture
 def project(media_files):
-    project = Project(name="Test")
+    project = project_with_overlay(name="Test")
     for path in media_files.values():
         media = Media.from_file(path)
         project.add_media(media)
@@ -131,7 +132,7 @@ def test_muted_clip_has_no_sound(media_files, tmp_path):
 
 
 def test_muted_audio_track_has_no_sound(media_files, tmp_path):
-    project = Project()
+    project = project_with_overlay()
     sound = Media.from_file(media_files["audio"])
     project.add_media(sound)
     project.place(sound)
@@ -281,7 +282,7 @@ def test_image_box_position_and_rotation():
 
 
 def test_blend_modes_change_the_picture(media_files):
-    project = Project()
+    project = project_with_overlay()
     for kind in ("video", "image"):
         media = Media.from_file(media_files[kind])
         project.add_media(media)
