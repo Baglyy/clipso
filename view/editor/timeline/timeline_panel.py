@@ -82,6 +82,8 @@ class TimelinePanel(QWidget):
         while layout.count() > 1:
             item = layout.takeAt(1)
             if item.widget():
+                # cachée tout de suite : deleteLater seul la laisserait affichée par-dessus les nouvelles
+                item.widget().hide()
                 item.widget().deleteLater()
         self.headers = []
         for index, track in enumerate(tracks):
