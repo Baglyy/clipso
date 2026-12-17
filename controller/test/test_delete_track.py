@@ -58,13 +58,27 @@ def test_track_with_clips_asks_first(controller, window, media_files, qtbot, mon
     assert sum(len(track.clips) for track in controller.project.tracks) == 0
 
 
-def test_last_tracks_cannot_be_deleted(controller, window, messages):
+def test_only_main_track_is_kept(controller, window, messages):
     controller.new_project()
     headers = window.editor_page.timelinePanel.headers
-    assert all(header.delete_problem for header in headers)
+    assert [header.delete_problem is None for header in headers] == [True, False, True]
     window.editor_page.timelinePanel.track_delete_requested.emit(1)
-    assert "vidéo principale" in messages[0][1]
+    assert "piste principale" in messages[0][1]
     assert track_names(controller) == ["Vidéo 2", "Vidéo 1", "Audio 1"]
+
+
+def test_delete_default_video_track_then_import_image(controller, window, media_files, qtbot):
+    """Le cas de la capture : Vidéo 2 sélectionnée, Suppr. L'image importée ensuite va sur Vidéo 1."""
+    controller.new_project()
+    editor = window.editor_page
+    editor.timelinePanel.headers[0].clicked.emit()
+    editor.menu_actions["Supprimer"].trigger()
+    assert track_names(controller) == ["Vidéo 1", "Audio 1"]
+
+    import_files(controller, qtbot, [media_files["image"], media_files["audio"]])
+    controller.place_media(0)
+    controller.place_media(1)
+    assert [len(track.clips) for track in controller.project.tracks] == [1, 1]
 
 
 def test_lock_updates_the_trash(controller, window, messages):
@@ -136,7 +150,7 @@ def test_selection_survives_refresh_and_kept_track_is_explained(controller, wind
     controller.refresh()
     assert panel.headers[1].property("selected") is True
     window.editor_page.menu_actions["Supprimer"].trigger()
-    assert "vidéo principale" in messages[0][1]
+    assert "piste principale" in messages[0][1]
     assert len(controller.project.tracks) == 3
 
 

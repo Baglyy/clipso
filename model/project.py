@@ -118,7 +118,7 @@ class Project:
         """Pose le média sur une piste (par défaut à la fin de sa piste). Si la place est prise, le clip est décalé."""
         accepted = TRACKS_FOR_MEDIA[media.kind]
         if track is None:
-            track = next(track for track in self.tracks if track.kind == accepted[0])
+            track = self.default_track(accepted)
         if track.kind not in accepted:
             raise ValueError(f"{media.name} ne peut pas aller sur la piste {track.name}.")
         if track.locked:
@@ -225,16 +225,22 @@ class Project:
             self.tracks.insert(above[0] if above else len(self.tracks), track)
         return track
 
+    def default_track(self, accepted: tuple[str, ...]) -> Track:
+        """Première piste qui accepte le média, dans l'ordre de préférence (une image : Vidéo 2, sinon Vidéo 1).
+        S'il n'y en a plus (pistes supprimées), une nouvelle est créée."""
+        for kind in accepted:
+            track = next((track for track in self.tracks if track.kind == kind), None)
+            if track is not None:
+                return track
+        # la piste principale ("video") ne se recrée pas : une piste vidéo ordinaire la remplace
+        return self.add_track("overlay" if accepted[0] == "video" else accepted[0])
+
     def delete_track_problem(self, track: Track) -> str | None:
         """Pourquoi la piste ne peut pas être supprimée, ou None si elle peut l'être."""
         if track.locked:
             return f"La piste {track.name} est verrouillée."
-        # place() pose chaque média sur la première piste de son type : il en faut toujours une
-        needed = {"video": "vidéo principale", "overlay": "vidéo", "audio": "audio"}
-        if track.kind in needed and sum(1 for other in self.tracks if other.kind == track.kind) == 1:
-            return (
-                f"Clipso a besoin d'au moins une piste {needed[track.kind]} : {track.name} ne peut pas être supprimée."
-            )
+        if track.kind == "video":
+            return f"{track.name} est la piste principale du montage : elle ne peut pas être supprimée."
         return None
 
     def delete_track(self, track: Track):

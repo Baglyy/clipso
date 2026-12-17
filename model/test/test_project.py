@@ -480,14 +480,34 @@ def test_deleting_a_track_removes_its_clips():
     assert project.place(media("image", 0)).media.kind == "image"
 
 
-@pytest.mark.parametrize(("index", "message"), [(0, "piste vidéo"), (1, "vidéo principale"), (2, "piste audio")])
-def test_last_track_of_each_kind_is_kept(index, message):
+def test_main_video_track_is_kept():
     project = Project()
-    track = project.tracks[index]
-    assert message in project.delete_track_problem(track)
-    with pytest.raises(ValueError, match=message):
+    track = project.tracks[1]
+    assert "piste principale" in project.delete_track_problem(track)
+    with pytest.raises(ValueError, match="piste principale"):
         project.delete_track(track)
     assert track in project.tracks
+
+
+def test_last_overlay_and_audio_tracks_can_be_deleted():
+    project = Project()
+    project.delete_track(project.tracks[0])  # Vidéo 2
+    project.delete_track(project.tracks[-1])  # Audio 1
+    assert [track.name for track in project.tracks] == ["Vidéo 1"]
+
+    # une image va alors sur la piste principale, sans créer de piste
+    image = project.place(media("image", 0))
+    assert project.track_of(image).name == "Vidéo 1"
+    # un son recrée une piste audio
+    sound = project.place(media("audio", 3))
+    assert project.track_of(sound).name == "Audio 1"
+    assert [track.name for track in project.tracks] == ["Vidéo 1", "Audio 1"]
+
+
+def test_image_still_prefers_overlay_track():
+    project = Project()
+    assert project.track_of(project.place(media("image", 0))).kind == "overlay"
+    assert project.track_of(project.place(media("video", 2))).kind == "video"
 
 
 def test_locked_track_is_kept():
