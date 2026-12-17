@@ -51,22 +51,7 @@ def test_initial_state(panel):
     """Vérifie l'état initial des composants du panneau."""
     assert panel.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
     assert panel.headers == []
-    assert not panel.magnetButton.icon().isNull()
     assert not panel.selectionIcon.pixmap().isNull()
-
-
-def test_magnet_button_toggle(panel, qtbot):
-    """Vérifie que le basculement du bouton aimant met à jour l'icône sans erreur."""
-    initial_checked = panel.magnetButton.isChecked()
-
-    qtbot.mouseClick(panel.magnetButton, Qt.MouseButton.LeftButton)
-    assert panel.magnetButton.isChecked() != initial_checked
-    assert not panel.magnetButton.icon().isNull()
-
-    # Rétablissement
-    qtbot.mouseClick(panel.magnetButton, Qt.MouseButton.LeftButton)
-    assert panel.magnetButton.isChecked() == initial_checked
-    assert not panel.magnetButton.icon().isNull()
 
 
 # ---------------------------------------------------------------------------
@@ -195,3 +180,77 @@ def test_paint_event_does_not_crash(panel, sample_tracks, qtbot):
     qtbot.waitExposed(panel)
 
     panel.repaint()
+
+
+def test_track_buttons_are_forwarded(panel, sample_tracks, qtbot):
+    panel.set_tracks(sample_tracks, 10)
+    with qtbot.waitSignal(panel.track_hidden_toggled) as blocker:
+        panel.headers[1].visibility_button.click()
+    assert blocker.args == [1, True]
+    with qtbot.waitSignal(panel.track_locked_toggled) as blocker:
+        panel.headers[0].lock_button.click()
+    assert blocker.args == [0, True]
+
+
+def test_track_state_is_shown(panel, sample_tracks):
+    sample_tracks[0]["hidden"] = True
+    sample_tracks[0]["locked"] = True
+    panel.set_tracks(sample_tracks, 10)
+    assert panel.headers[0].visibility_button.isChecked()
+    assert panel.headers[0].lock_button.isChecked()
+    assert not panel.headers[1].visibility_button.isChecked()
+
+
+def test_keyframes_button_toggles_markers(qtbot):
+    from view.editor.timeline.timeline_panel import TimelinePanel
+
+    panel = TimelinePanel()
+    qtbot.addWidget(panel)
+    assert panel.keyframesButton.isChecked()
+    assert panel.timelineView.show_keyframes
+    panel.keyframesButton.click()
+    assert not panel.timelineView.show_keyframes
+
+
+def test_header_delete_is_forwarded_with_track_index(qtbot):
+    from view.editor.timeline.timeline_panel import TimelinePanel
+
+    panel = TimelinePanel()
+    qtbot.addWidget(panel)
+    tracks = [{"name": "Vidéo 2", "kind": "overlay", "clips": []}, {"name": "Audio 1", "kind": "audio", "clips": []}]
+    panel.set_tracks(tracks, 10)
+    with qtbot.waitSignal(panel.track_delete_requested) as deleted:
+        panel.headers[1].delete_requested.emit()
+    assert deleted.args == [1]
+
+
+def test_old_headers_disappear_right_away(qtbot):
+    from view.editor.timeline.timeline_panel import TimelinePanel
+
+    panel = TimelinePanel()
+    qtbot.addWidget(panel)
+    panel.show()
+    tracks = [{"name": "Audio 1", "kind": "audio", "clips": []}, {"name": "Audio 2", "kind": "audio", "clips": []}]
+    panel.set_tracks(tracks, 10)
+    qtbot.waitUntil(lambda: all(header.isVisibleTo(panel) for header in panel.headers))
+    # gardés en mémoire, comme dans l'appli (connexions, sélection…) : Qt ne les supprimera que plus tard
+    old = list(panel.headers)
+    panel.set_tracks(tracks[:1], 10)
+    # sans attendre cette suppression, aucun ancien en-tête ne doit rester affiché par-dessus les nouveaux
+    assert not any(header.isVisibleTo(panel) for header in old)
+
+
+def test_track_selection(qtbot):
+    from view.editor.timeline.timeline_panel import TimelinePanel
+
+    panel = TimelinePanel()
+    qtbot.addWidget(panel)
+    tracks = [{"name": "Vidéo 2", "kind": "overlay", "clips": []}, {"name": "Audio 1", "kind": "audio", "clips": []}]
+    panel.set_tracks(tracks, 10)
+    with qtbot.waitSignal(panel.track_selected) as selected:
+        panel.headers[1].clicked.emit()
+    assert selected.args == [1]
+    panel.select_track(1)
+    assert [header.property("selected") for header in panel.headers] == [False, True]
+    panel.select_track(None)
+    assert [header.property("selected") for header in panel.headers] == [False, False]

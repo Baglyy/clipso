@@ -1,90 +1,183 @@
-"""Zone d'aperçu vidéo : affiche l'image courante et les calques (texte, logo)."""
+"""Zone d'aperçu vidéo : affiche l'image du montage calculée par le controller."""
 
-from PyQt6.QtCore import QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QPainter, QPen
+import math
+
+from PyQt6.QtCore import QPointF, QRectF, Qt, pyqtSignal
+from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
-from view.painting import draw_stripes
 from view.theme import GREEN, INK, WHITE
 
-# TODO: format 16:9 en dur, à lire depuis le projet (9:16, 1:1…)
-ASPECT = 16 / 9
+DEFAULT_ASPECT = 16 / 9
+CORNER_RADIUS = 10
+SELECTION_MARGIN = 4
+DRAG_THRESHOLD = 3  # en pixels : un simple clic ne déplace rien
+HANDLE_SIZE = 9
+HANDLE_REACH = 11  # on attrape un coin sans devoir viser au pixel près
 
 
 class VideoView(QWidget):
+    """Le cadre de sélection se manie à la souris : on le tire pour déplacer, par un coin pour changer la taille.
+    La vue ne modifie rien elle-même : le controller applique le changement et renvoie le nouveau cadre."""
+
+    clicked = pyqtSignal(float, float)  # en fractions de l'image
+    box_grabbed = pyqtSignal()
+    box_dragged = pyqtSignal(float, float, float)  # centre du cadre (en fractions), taille (1 = celle du départ)
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         self.setMinimumSize(320, 180)
-        # TODO: image initiale de démo (coucher_soleil.mp4 + logo), à retirer
-        self._color = "#AE7657"
-        self._source = "coucher_soleil.mp4"
-        self._text = ""
-        self._logo = True
-        self._logo_selected = True
+        self.aspect = DEFAULT_ASPECT
+        # None : l'image s'ajuste à la zone ; sinon zoom par rapport à la taille réelle du projet
+        self.zoom = None
+        self.frame_size = (1920, 1080)
+        self.rounded = True
+        self._image: QImage | None = None
+        # en fractions de l'image (0 à 1)
+        self._selection: QRectF | None = None
+        self._drag = None
+        self.setMouseTracking(True)
 
-    def show_frame(self, color: str, source: str, text: str = "", logo: bool = False, logo_selected: bool = False):
-        self._color, self._source, self._text = color, source, text
-        self._logo, self._logo_selected = logo, logo_selected
+    def set_aspect(self, aspect: float):
+        self.aspect = aspect
+        self.update()
+
+    def set_zoom(self, zoom: float | None):
+        self.zoom = zoom
+        self.update()
+
+    def show_image(self, image: QImage | None):
+        self._image = image
+        self.update()
+
+    def set_selection(self, box: QRectF | None):
+        if box == self._selection:
+            return
+        self._selection = box
         self.update()
 
     def frame_rect(self) -> QRectF:
-        """Rectangle 16:9 le plus grand possible, centré."""
+        """Rectangle au format du projet le plus grand possible (ou à la taille du zoom), centré."""
         w, h = self.width(), self.height()
-        if w / h > ASPECT:
-            fw, fh = h * ASPECT, h
+        if self.zoom is not None:
+            # plus grand que la zone : on voit le centre de l'image
+            fw, fh = self.frame_size[0] * self.zoom, self.frame_size[1] * self.zoom
+            return QRectF((w - fw) / 2, (h - fh) / 2, fw, fh)
+        if w / h > self.aspect:
+            fw, fh = h * self.aspect, h
         else:
-            fw, fh = w, w / ASPECT
+            fw, fh = w, w / self.aspect
         return QRectF((w - fw) / 2, (h - fh) / 2, fw, fh)
+
+    def selection_rect(self) -> QRectF | None:
+        """Le cadre de sélection en pixels."""
+        if self._selection is None:
+            return None
+        frame = self.frame_rect()
+        return QRectF(
+            frame.left() + self._selection.x() * frame.width(),
+            frame.top() + self._selection.y() * frame.height(),
+            self._selection.width() * frame.width(),
+            self._selection.height() * frame.height(),
+        ).adjusted(-SELECTION_MARGIN, -SELECTION_MARGIN, SELECTION_MARGIN, SELECTION_MARGIN)
+
+    def _corner_at(self, pos: QPointF) -> str | None:
+        rect = self.selection_rect()
+        if rect is None:
+            return None
+        # sur un petit cadre, les coins laissent de la place au milieu pour pouvoir le déplacer
+        reach = min(HANDLE_REACH, max(4, min(rect.width(), rect.height()) / 3))
+        for corner, diagonal in (
+            (rect.topLeft(), "\\"),
+            (rect.bottomRight(), "\\"),
+            (rect.topRight(), "/"),
+            (rect.bottomLeft(), "/"),
+        ):
+            if abs(pos.x() - corner.x()) <= reach and abs(pos.y() - corner.y()) <= reach:
+                return diagonal
+        return None
+
+    def _is_on_selection(self, pos: QPointF) -> bool:
+        rect = self.selection_rect()
+        return rect is not None and (rect.contains(pos) or self._corner_at(pos) is not None)
+
+    def mousePressEvent(self, event):
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        pos = event.position()
+        if not self._is_on_selection(pos):
+            frame = self.frame_rect()
+            self.clicked.emit((pos.x() - frame.left()) / frame.width(), (pos.y() - frame.top()) / frame.height())
+        # le clic a pu sélectionner un autre clip : on peut le tirer dans le même geste
+        if self._is_on_selection(pos):
+            self._drag = {
+                "from": pos,
+                "center": self._selection.center(),
+                "resize": self._corner_at(pos) is not None,
+                "moved": False,
+            }
+            self.box_grabbed.emit()
+        self._update_cursor(pos)
+
+    def mouseMoveEvent(self, event):
+        pos = event.position()
+        if self._drag is None:
+            self._update_cursor(pos)
+            return
+        start, center, frame = self._drag["from"], self._drag["center"], self.frame_rect()
+        move = pos - start
+        if not self._drag["moved"] and move.manhattanLength() < DRAG_THRESHOLD:
+            return
+        self._drag["moved"] = True
+        if self._drag["resize"]:
+            middle = QPointF(frame.left() + center.x() * frame.width(), frame.top() + center.y() * frame.height())
+            before, after = start - middle, pos - middle
+            ratio = math.hypot(after.x(), after.y()) / max(1, math.hypot(before.x(), before.y()))
+            self.box_dragged.emit(center.x(), center.y(), ratio)
+        else:
+            self.box_dragged.emit(center.x() + move.x() / frame.width(), center.y() + move.y() / frame.height(), 1.0)
+
+    def mouseReleaseEvent(self, event):
+        self._drag = None
+        self._update_cursor(event.position())
+
+    def _update_cursor(self, pos: QPointF):
+        corner = self._corner_at(pos)
+        if corner is not None:
+            shape = Qt.CursorShape.SizeFDiagCursor if corner == "\\" else Qt.CursorShape.SizeBDiagCursor
+            self.setCursor(shape)
+        elif self._is_on_selection(pos):
+            self.setCursor(Qt.CursorShape.SizeAllCursor)
+        else:
+            self.unsetCursor()
 
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         frame = self.frame_rect()
+        radius = CORNER_RADIUS if self.rounded else 0
 
-        # TODO: rayures colorées à la place de la vraie image vidéo décodée
-        if self._color:
-            draw_stripes(painter, frame, QColor(self._color).lighter(108), 10)
-        else:
+        if self._image is None:
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(INK))
-            painter.drawRoundedRect(frame, 10, 10)
+            painter.drawRoundedRect(frame, radius, radius)
+        else:
+            path = QPainterPath()
+            path.addRoundedRect(frame, radius, radius)
+            painter.save()
+            painter.setClipPath(path)
+            painter.drawImage(frame, self._image)
+            painter.restore()
 
-        if self._source:
-            font = QFont("JetBrains Mono", 8)
-            font.setWeight(QFont.Weight.Medium)
-            painter.setFont(font)
-            label = f"aperçu vidéo · {self._source}"
-            text_width = painter.fontMetrics().horizontalAdvance(label)
-            chip = QRectF(frame.left() + 10, frame.top() + 9, text_width + 16, 20)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(43, 42, 40, 150))
-            painter.drawRoundedRect(chip, 5, 5)
-            painter.setPen(QColor(WHITE))
-            painter.drawText(chip, Qt.AlignmentFlag.AlignCenter, label)
-
-        # TODO: logo simulé par un cercle « logo_club » à position fixe, à remplacer par l'image réelle et sa position
-        if self._logo:
-            diameter = frame.height() * 0.29
-            center_x = frame.left() + frame.width() * 0.84
-            center_y = frame.top() + frame.height() * 0.18
-            circle = QRectF(center_x - diameter / 2, center_y - diameter / 2, diameter, diameter)
-            if self._logo_selected:
-                pen = QPen(QColor(GREEN), 1.5, Qt.PenStyle.DashLine)
-                painter.setPen(pen)
-                painter.setBrush(Qt.BrushStyle.NoBrush)
-                painter.drawEllipse(circle.adjusted(-6, -6, 6, 6))
-            painter.setPen(QPen(QColor(INK), 3))
-            painter.setBrush(QColor("#F4F2EE"))
-            painter.drawEllipse(circle)
-            painter.setPen(QColor(INK))
-            painter.setFont(QFont("JetBrains Mono", 7))
-            painter.drawText(circle, Qt.AlignmentFlag.AlignCenter, "logo_club")
-
-        if self._text:
-            font = QFont("Nunito", max(12, int(frame.height() * 0.085)))
-            font.setWeight(QFont.Weight.Black)
-            painter.setFont(font)
-            painter.setPen(QColor(WHITE))
-            area = QRectF(frame.left(), frame.top() + frame.height() * 0.66, frame.width(), frame.height() * 0.2)
-            painter.drawText(area, Qt.AlignmentFlag.AlignCenter, self._text)
+        rect = self.selection_rect()
+        if rect is not None:
+            painter.setPen(QPen(QColor(GREEN), 1.5, Qt.PenStyle.DashLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(rect)
+            painter.setPen(QPen(QColor(GREEN), 1.5))
+            painter.setBrush(QColor(WHITE))
+            for corner in (rect.topLeft(), rect.topRight(), rect.bottomLeft(), rect.bottomRight()):
+                half = HANDLE_SIZE / 2
+                painter.drawRect(QRectF(corner.x() - half, corner.y() - half, HANDLE_SIZE, HANDLE_SIZE))

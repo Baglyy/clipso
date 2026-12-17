@@ -24,6 +24,7 @@ CLIP_COLORS = {
     "text": ("#F2E7C7", "#D5BC76", "#8A6D1F"),
     "image": ("#F0E0E8", "#D9B8C8", "#9A5C7A"),
     "audio": ("#E5E1F1", "#C9C0E0", "#8E82B6"),
+    "effect": ("#DCEBE0", "#A9CDB3", "#468A57"),
 }
 
 KIND_ICONS = {
@@ -32,6 +33,7 @@ KIND_ICONS = {
     "image": "image",
     "text": "text-t",
     "overlay": "stack",
+    "effect": "sparkle",
 }
 
 

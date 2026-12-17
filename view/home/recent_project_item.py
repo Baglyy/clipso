@@ -1,16 +1,22 @@
 """Une ligne de la liste « Projets récents » de la page d'accueil."""
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtGui import QImage, QPainter, QPixmap
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton, QVBoxLayout
 
+from view.painting import draw_image
 from view.theme import icon
+
+THUMBNAIL_SIZE = QSize(132, 74)
+THUMBNAIL_RADIUS = 9
 
 
 class RecentProjectItem(QFrame):
     open_requested = pyqtSignal()
     more_requested = pyqtSignal()
 
-    def __init__(self, title: str, meta: str, duration: str, color: str):
+    def __init__(self, title: str, meta: str, duration: str, color: str, image: QImage | None = None):
+        """image : une image du montage ; sans image, la miniature garde la couleur."""
         super().__init__()
         self.setObjectName("recentProjectItem")
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
@@ -24,8 +30,10 @@ class RecentProjectItem(QFrame):
 
         thumbnail = QLabel()
         thumbnail.setObjectName("projectThumbnail")
-        thumbnail.setFixedSize(132, 74)
-        thumbnail.setStyleSheet(f"background: {color}; border-radius: 9px;")
+        thumbnail.setFixedSize(THUMBNAIL_SIZE)
+        thumbnail.setStyleSheet(f"background: {color}; border-radius: {THUMBNAIL_RADIUS}px;")
+        if image is not None and not image.isNull():
+            thumbnail.setPixmap(_rounded(image))
         badge_layout = QVBoxLayout(thumbnail)
         badge_layout.setContentsMargins(0, 0, 6, 6)
         badge = QLabel(duration)
@@ -67,3 +75,17 @@ class RecentProjectItem(QFrame):
         if event.button() == Qt.MouseButton.LeftButton:
             self.open_requested.emit()
         super().mouseReleaseEvent(event)
+
+
+def _rounded(image: QImage) -> QPixmap:
+    """L'image recadrée à la taille de la miniature, coins arrondis, en haute densité pour rester nette."""
+    pixmap = QPixmap(THUMBNAIL_SIZE * 2)
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+    size = THUMBNAIL_SIZE
+    draw_image(painter, QRectF(0, 0, size.width(), size.height()), image, THUMBNAIL_RADIUS)
+    painter.end()
+    return pixmap

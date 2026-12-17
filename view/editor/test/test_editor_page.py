@@ -8,6 +8,7 @@ from view.editor.preview.preview_panel import FPS
 # Fixtures
 # ---------------------------------------------------------------------------
 
+
 @pytest.fixture
 def project_data():
     """Données d'un projet de test complet."""
@@ -76,6 +77,7 @@ def loaded_page(page, project_data):
 # Tests : Initialisation & Propriétés
 # ---------------------------------------------------------------------------
 
+
 def test_initial_state(page):
     """Vérifie l'état initial des splitters, menus et timers de la page."""
     assert page.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -92,6 +94,7 @@ def test_initial_state(page):
 # Tests : Chargement de Projet (load_project)
 # ---------------------------------------------------------------------------
 
+
 def test_load_project(loaded_page, project_data):
     """Vérifie l'initialisation du titre, de la durée, des panneaux et de la position."""
     assert loaded_page.duration == project_data["duration"]
@@ -104,6 +107,7 @@ def test_load_project(loaded_page, project_data):
 # ---------------------------------------------------------------------------
 # Tests : Signaux de la Barre Supérieure et Menus
 # ---------------------------------------------------------------------------
+
 
 def test_logo_button_emits_home_requested(page, qtbot):
     """Vérifie que le clic sur le logo émet home_requested."""
@@ -147,6 +151,7 @@ def test_view_menu_zoom_actions(page):
 # Tests : Navigation Temporelle (seek, jump, step)
 # ---------------------------------------------------------------------------
 
+
 def test_seek_updates_timeline_and_preview(loaded_page):
     """Vérifie que seek met à jour la position de la timeline."""
     loaded_page.seek(4.5)
@@ -174,6 +179,7 @@ def test_preview_jump_requested(loaded_page):
 # ---------------------------------------------------------------------------
 # Tests : Lecture et Timer (Playback)
 # ---------------------------------------------------------------------------
+
 
 def test_playback_start_and_stop(loaded_page):
     """Vérifie le démarrage et l'arrêt du timer de lecture."""
@@ -222,6 +228,7 @@ def test_playback_stops_automatically_at_duration(loaded_page):
 # Tests : Sélection de Clips
 # ---------------------------------------------------------------------------
 
+
 def test_select_clip(loaded_page, project_data):
     """Vérifie la sélection d'un clip dans la timeline."""
     target_clip = project_data["tracks"][0]["clips"][0]
@@ -234,9 +241,81 @@ def test_select_clip(loaded_page, project_data):
 # Tests : Rendu Graphique
 # ---------------------------------------------------------------------------
 
+
 def test_paint_event_does_not_crash(loaded_page, qtbot):
     """Vérifie que la page s'affiche et planifie son rafraîchissement sans crash."""
     loaded_page.show()
     qtbot.waitExposed(loaded_page)
     # update() au lieu de repaint() pour respecter le pipeline OpenGL de previewPanel
     loaded_page.update()
+
+
+def test_edit_menu_clip_actions(page, qtbot):
+    actions = {action.text(): action for action in page.editMenuButton.menu().actions()}
+    with qtbot.waitSignal(page.cut_requested):
+        actions["Couper le clip"].trigger()
+    with qtbot.waitSignal(page.delete_requested):
+        actions["Supprimer"].trigger()
+
+
+def test_timeline_buttons_cut_and_delete(page, qtbot):
+    with qtbot.waitSignal(page.cut_requested):
+        page.timelinePanel.cutButton.click()
+    with qtbot.waitSignal(page.delete_requested):
+        page.timelinePanel.deleteButton.click()
+
+
+def test_clear_selection(loaded_page, project_data):
+    loaded_page.select_clip(project_data["tracks"][0]["clips"][0])
+    loaded_page.clear_selection()
+    assert loaded_page.timeline.selected is None
+    assert loaded_page.timelinePanel.timelineSelectionLabel.text() == "Aucun clip sélectionné"
+    assert loaded_page.propertiesPanel.selectionNameLabel.text() == "Aucun clip sélectionné"
+
+
+def test_jump_during_playback_restarts_sound(loaded_page):
+    started, stopped = [], []
+    loaded_page.playback_started.connect(started.append)
+    loaded_page.playback_stopped.connect(lambda: stopped.append(True))
+    loaded_page.previewPanel.jump_requested.emit("start")
+    assert started == []
+
+    loaded_page.previewPanel.toggle_play()
+    loaded_page.previewPanel.step_requested.emit(1.0)
+    assert started == [0.0, 1.0]
+    loaded_page.home_requested.emit()
+    assert stopped == [True]
+    assert not loaded_page.playback_timer.isActive()
+
+
+def test_playhead_follows_clock(loaded_page):
+    loaded_page.playback_clock = lambda: 1.25
+    loaded_page.playback_timer.timeout.emit()
+    assert loaded_page.timeline.position == 1.25
+
+
+@pytest.mark.parametrize(
+    ("label", "signal"),
+    [
+        ("Nouveau projet", "new_requested"),
+        ("Ouvrir…", "open_requested"),
+        ("Enregistrer", "save_requested"),
+        ("Enregistrer sous…", "save_as_requested"),
+    ],
+)
+def test_file_menu_project_actions(page, qtbot, label, signal):
+    actions = {action.text(): action for action in page.fileMenuButton.menu().actions()}
+    with qtbot.waitSignal(getattr(page, signal), timeout=1000):
+        actions[label].trigger()
+
+
+def test_save_shortcuts(page):
+    actions = {action.text(): action for action in page.fileMenuButton.menu().actions()}
+    assert actions["Enregistrer"].shortcut().toString() == "Ctrl+S"
+    assert actions["Enregistrer sous…"].shortcut().toString() == "Ctrl+Shift+S"
+
+
+def test_set_save_status(page):
+    assert page.projectSavedLabel.text() == "· non enregistré"
+    page.set_save_status("enregistré à 14:32")
+    assert page.projectSavedLabel.text() == "· enregistré à 14:32"

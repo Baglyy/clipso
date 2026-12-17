@@ -192,15 +192,18 @@
                 </widget>
                </item>
                <item>
-                <widget class="QSpinBox" name="imageXFieldSpin">
+                <widget class="QDoubleSpinBox" name="imageXFieldSpin">
+                 <property name="decimals">
+                  <number>1</number>
+                 </property>
                  <property name="minimum">
-                  <number>0</number>
+                  <double>0</double>
                  </property>
                  <property name="maximum">
-                  <number>100</number>
+                  <double>100</double>
                  </property>
                  <property name="value">
-                  <number>84</number>
+                  <double>84</double>
                  </property>
                  <property name="suffix">
                   <string> %</string>
@@ -254,15 +257,18 @@
                 </widget>
                </item>
                <item>
-                <widget class="QSpinBox" name="imageYFieldSpin">
+                <widget class="QDoubleSpinBox" name="imageYFieldSpin">
+                 <property name="decimals">
+                  <number>1</number>
+                 </property>
                  <property name="minimum">
-                  <number>0</number>
+                  <double>0</double>
                  </property>
                  <property name="maximum">
-                  <number>100</number>
+                  <double>100</double>
                  </property>
                  <property name="value">
-                  <number>18</number>
+                  <double>18</double>
                  </property>
                  <property name="suffix">
                   <string> %</string>

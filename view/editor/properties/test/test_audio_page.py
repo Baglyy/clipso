@@ -28,3 +28,31 @@ def test_fade_label_in_tenths_of_second(page, slider_name, label_name):
 def test_toggles_loaded_from_ui(page):
     assert not page.muteToggle.isChecked()
     assert not page.normalizeToggle.isChecked()
+
+
+AUDIO_VALUES = {"volume": 150, "fade_in": 1.5, "fade_out": 0.3, "muted": True, "normalize": True, "effect": "robot"}
+
+
+def test_set_values_then_values(page, qtbot):
+    with qtbot.assertNotEmitted(page.changed):
+        page.set_values(AUDIO_VALUES)
+    assert page.values() == AUDIO_VALUES
+    assert page.audioFadeInSlider.value() == 15
+
+
+def test_user_changes_emit_changed(page, qtbot):
+    with qtbot.waitSignal(page.changed):
+        page.audioVolumeSlider.setValue(20)
+    with qtbot.waitSignal(page.changed):
+        page.muteToggle.click()
+
+
+def test_voice_effects_listed(page):
+    items = [page.audioEffectCombo.itemText(i) for i in range(page.audioEffectCombo.count())]
+    assert items == ["Aucun", "Voix aiguë", "Voix grave", "Radio", "Robot", "Étouffé", "Écho"]
+
+
+def test_choosing_voice_effect_emits_changed(page, qtbot):
+    with qtbot.waitSignal(page.changed):
+        page.audioEffectCombo.setCurrentIndex(2)
+    assert page.values()["effect"] == "low"

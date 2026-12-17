@@ -208,6 +208,12 @@ QLabel#projectTitle {
     background: transparent;
 }
 
+QLabel#recentProjectsEmptyLabel {
+    font-size: 13px;
+    color: #5E5A53;
+    padding: 24px 8px;
+}
+
 QLabel#projectMeta {
     font-size: 11px;
     color: #5E5A53;
@@ -497,6 +503,12 @@ QFrame[role="segmented"] QToolButton {
     padding: 0 6px;
 }
 
+/* 5 filtres dans un panneau étroit */
+QFrame#mediaFilters QToolButton {
+    padding: 0 1px;
+    font-size: 11px;
+}
+
 QFrame[role="segmented"] QToolButton:hover {
     background: #EAE7E1;
 }
@@ -509,6 +521,13 @@ QToolButton[role="tab"] {
     font-size: 10px;
 }
 
+/* onglets du panneau Propriétés : six dans un panneau étroit, il faut presque toute la largeur pour le texte
+   (sans ça, la règle des boutons segmentés ajoute 6 px de chaque côté et coupe « Filtres » en « Fi…es ») */
+QFrame[role="segmented"] QToolButton[role="tab"] {
+    font-size: 11px;
+    padding: 0 1px;
+}
+
 QToolButton[role="tab"][unavailable="true"] {
     color: #A8A39A;
 }
@@ -519,6 +538,12 @@ QFrame#dropZone {
     background: transparent;
     border: 1.5px dashed #D2CEC5;
     border-radius: 14px;
+}
+
+/* des fichiers sont glissés au-dessus du panneau */
+QFrame#dropZone[dragging="true"] {
+    background: #E3EEE5;
+    border-color: #468A57;
 }
 
 QFrame#dropZone QLabel {
@@ -617,7 +642,8 @@ QComboBox QAbstractItemView {
     padding: 4px;
 }
 
-QSpinBox {
+QSpinBox,
+QDoubleSpinBox {
     background: transparent;
     border: none;
     font-family: "JetBrains Mono";
@@ -643,6 +669,11 @@ QLabel#presetName {
 }
 
 /* curseurs */
+
+/* assez haut pour que la poignée (18 px avec sa bordure) ne soit pas coupée */
+QSlider:horizontal {
+    min-height: 20px;
+}
 
 QSlider::groove:horizontal {
     height: 4px;
@@ -684,20 +715,26 @@ QToolButton[role="toolText"]:hover {
     background: #EAE7E1;
 }
 
-QToolButton#magnetButton {
+QToolButton#keyframesButton {
     background: #E0DDD6;
     border-radius: 12px;
     padding: 0 14px;
 }
 
-QToolButton#magnetButton:checked {
+QToolButton#keyframesButton:checked {
     background: #2B2A28;
     color: #FFFFFF;
 }
 
 QFrame#trackHeader {
     background: #E0DDD6;
+    border: 2px solid transparent;
     border-radius: 10px;
+}
+
+QFrame#trackHeader[selected="true"] {
+    background: #E3EEE5;
+    border-color: #468A57;
 }
 
 QLabel#trackName {
@@ -770,4 +807,9 @@ QFrame#settingsCard QFrame[role="segmented"] QToolButton:checked {
 QLineEdit#folderEdit {
     font-family: "JetBrains Mono";
     font-size: 12px;
+}
+
+QToolButton#addTrackButton::menu-indicator {
+    image: none;
+    width: 0;
 }
