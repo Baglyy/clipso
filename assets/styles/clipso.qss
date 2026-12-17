@@ -635,7 +635,8 @@ QComboBox QAbstractItemView {
     padding: 4px;
 }
 
-QSpinBox {
+QSpinBox,
+QDoubleSpinBox {
     background: transparent;
     border: none;
     font-family: "JetBrains Mono";

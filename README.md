@@ -15,6 +15,8 @@ On l'a développé à deux pour les ressources R5.A.05 (Programmation avancée) 
 - **Voir les keyframes** d'une vidéo sur la timeline : les images clés du codec (traits blancs) et les changements de plan (losanges verts)
 - **Retoucher un clip** : filtres de couleur, flou, volume, fondus, et pour les images position, taille, rotation, opacité et mode de fusion
 - **Ajouter du texte**, avec une animation si on veut
+- **Placer les images et les textes à la souris** dans l'aperçu : on tire le cadre pour déplacer, un coin pour changer la taille
+- **Enchaîner deux clips** avec un fondu, en les faisant se chevaucher sur deux pistes
 - **Ajouter des pistes d'effets** : fondu au noir, flash, vignette, tremblement, zoom, vieux film et glitch
 - **Changer une voix** : aiguë, grave, radio, robot, étouffée ou avec de l'écho
 - **Lire le montage** avec tous les effets et le son, sans devoir exporter
@@ -81,10 +83,11 @@ view/          les écrans : un fichier .ui (Qt Designer) et un fichier .py par 
 assets/        polices, images et feuille de style
 ```
 
-Trois choix qui expliquent une bonne partie du code :
+Quatre choix qui expliquent une bonne partie du code :
 
 - **L'aperçu et l'export utilisent le même code** (`build_video` dans `model/export.py`). Ce qu'on voit dans l'aperçu est donc ce qu'on obtient à la fin.
 - **Les tâches longues tournent dans des threads** (import, aperçu, export), sinon la fenêtre se fige pendant le calcul.
+- **On garde en mémoire ce qui est lent à refaire** : les vidéos déjà ouvertes, les images réduites et les effets de voix. Sur notre montage de test (5 vidéos 1080p), changer un réglage prend environ 10 ms au lieu de 800.
 - **Les fichiers d'origine ne sont jamais modifiés.** Un clip garde juste le chemin de son fichier, le passage utilisé et ses réglages.
 
 ### Détection des changements de plan
@@ -101,7 +104,7 @@ ruff check .    # cherche les erreurs
 pytest          # lance les tests et affiche la couverture
 ```
 
-On a environ 700 tests, qui couvrent 96 % du code. Ils sont rangés dans un dossier `test/` à côté du code qu'ils vérifient. Les tests d'interface simulent de vrais clics avec `pytest-qt`.
+On a plus de 700 tests, qui couvrent 97 % du code. Ils sont rangés dans un dossier `test/` à côté du code qu'ils vérifient. Les tests d'interface simulent de vrais clics avec `pytest-qt`.
 
 Nos règles :
 
@@ -112,7 +115,7 @@ Nos règles :
 ## Limites et idées pour la suite
 
 - Les réglages d'un effet sont fixes pendant toute sa durée. On aimerait ajouter des keyframes d'animation, pour les faire changer dans le temps.
-- Il n'y a pas de transition entre deux clips, comme un fondu enchaîné.
+- La seule transition entre deux clips est le fondu enchaîné. On pourrait en ajouter d'autres (volet, glissement).
 - L'aperçu et l'export sont calculés sur le processeur. Passer par la carte graphique les rendrait plus rapides.
 
 ## Auteurs

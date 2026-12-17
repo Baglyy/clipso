@@ -1,6 +1,6 @@
 """Réglages d'un clip : un dataclass par onglet du panneau Propriétés."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass
@@ -10,13 +10,16 @@ class TextStyle:
     color: str = "#FFFFFF"
     align: str = "center"
     animation: str = "fade"
+    # décalage par rapport à la place donnée par align, en % de la largeur et de la hauteur
+    shift_x: float = 0.0
+    shift_y: float = 0.0
 
 
 @dataclass
 class ImageSettings:
     # position du centre de l'image, en % de la largeur et de la hauteur
-    x: int = 50
-    y: int = 50
+    x: float = 50.0
+    y: float = 50.0
     scale: int = 100
     opacity: int = 100
     rotation: int = 0
@@ -30,10 +33,14 @@ class Filters:
     contrast: int = 0
     saturation: int = 0
     temperature: int = 0
+    # fondu enchaîné avec la piste du dessous, en secondes
+    fade_in: float = 0.0
+    fade_out: float = 0.0
 
     @property
     def is_neutral(self) -> bool:
-        return self == Filters()
+        """Aucun changement de couleur (les fondus ne comptent pas)."""
+        return replace(self, fade_in=0.0, fade_out=0.0) == Filters()
 
 
 @dataclass

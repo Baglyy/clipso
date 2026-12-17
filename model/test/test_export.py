@@ -13,6 +13,7 @@ from model.export import (
     image_box,
     image_factor,
     preview_frame,
+    text_box,
 )
 from model.media import Media
 from model.project import Clip, Project
@@ -295,3 +296,42 @@ def test_blend_modes_change_the_picture(media_files):
     assert frames["screen"].mean() > frames["multiply"].mean()
     for mode in ("multiply", "screen", "overlay"):
         assert not np.array_equal(frames[mode], frames["normal"])
+
+
+def test_cross_fade_mixes_both_tracks(media_files, tmp_path):
+    from PIL import Image
+
+    project = Project()
+    for color, track in (("red", 1), ("blue", 0)):
+        path = tmp_path / f"{color}.png"
+        Image.new("RGB", (1920, 1080), color).save(path)
+        media = Media.from_file(path)
+        project.add_media(media)
+        # une image ne va que sur la piste du haut : on force la rouge en dessous
+        project.tracks[track].clips.append(Clip(0, 5, media))
+    project.tracks[0].clips[0].filters.fade_in = 2.0
+    assert preview_frame(project, 0)[60, 100].tolist() == [255, 0, 0]
+    red, _, blue = preview_frame(project, 1)[60, 100].tolist()
+    assert red == pytest.approx(127, abs=5) and blue == pytest.approx(127, abs=5)
+    assert preview_frame(project, 3)[60, 100].tolist() == [0, 0, 255]
+
+
+def test_text_box_follows_shift_and_matches_drawing():
+    project = Project()
+    clip = project.add_text(0)
+    clip.text_style.animation = "none"
+    clip.text_style.shift_x, clip.text_style.shift_y = 10, -40
+    size = project.frame_size(360)
+    frame = preview_frame(project, 1, 360)
+    rows, columns = np.nonzero(frame.max(axis=2) > 128)
+    x, y, width, height = text_box(clip, size)
+    drawn = [columns.min(), columns.max(), rows.min(), rows.max()]
+    # le contour noir des lettres ne se voit pas sur le fond noir
+    assert drawn == pytest.approx([x, x + width, y, y + height], abs=5)
+    assert x + width / 2 == pytest.approx(size[0] * 0.6, abs=1)
+
+
+def test_tiny_image_at_minimum_scale(project):
+    image = next(clip for track in project.tracks for clip in track.clips if clip.kind == "image")
+    image.image.scale = 1
+    assert preview_frame(project, image.start + 0.1).shape[0] == 120

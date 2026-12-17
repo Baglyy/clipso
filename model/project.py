@@ -158,6 +158,8 @@ class Project:
             copy.copy(clip.effect),
         )
         right.audio.fade_in = 0.0
+        right.filters.fade_in = 0.0
+        clip.filters.fade_out = 0.0
         right.text_style.animation = "none"
         clip.audio.fade_out = 0.0
         if clip.effect and clip.effect.kind in TIMED_EFFECTS:

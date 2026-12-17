@@ -455,3 +455,11 @@ def test_new_video_track_accepts_media():
     track = project.add_track("overlay")
     clip = project.place(media("video", 2), track)
     assert track.clips == [clip]
+
+
+def test_cut_keeps_cross_fades_at_the_ends(edited):
+    video = edited.tracks[1].clips[0]
+    video.filters.fade_in, video.filters.fade_out = 0.5, 0.8
+    right = edited.cut(video, video.start + video.duration / 2)
+    assert (video.filters.fade_in, video.filters.fade_out) == (0.5, 0)
+    assert (right.filters.fade_in, right.filters.fade_out) == (0, 0.8)

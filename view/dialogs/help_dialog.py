@@ -7,6 +7,10 @@ HELP_TEXT = """
 <p><b>Médias</b> : importez vos vidéos, sons et images, puis glissez-les sur la timeline (ou double-cliquez).</p>
 <p><b>Filtres et Flou</b> (à droite) retouchent <b>un clip</b>.<br>
 <b>Effets</b> (bibliothèque à gauche) s'appliquent à <b>tout le montage</b> pendant un moment.</p>
+<p><b>Images et textes</b> : cliquez dessus dans l'aperçu, tirez le cadre pour les déplacer
+et un coin pour changer leur taille.</p>
+<p><b>Fondu enchaîné</b> : posez le deuxième clip sur la piste du dessus, par-dessus la fin du premier,
+puis réglez son fondu d'entrée dans l'onglet Filtres.</p>
 <p><b>Keyframes</b> : les losanges verts sur les vidéos montrent les changements de plan.
 Cliquez dessus pour y amener la tête de lecture, puis coupez.</p>
 <h3>Raccourcis</h3>

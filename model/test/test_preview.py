@@ -121,3 +121,48 @@ def test_audio_missing_file_keeps_other_sounds(audio, sound_project, media_files
     audio.rebuild(sound_project)
     assert len(audio.sounds) == 1
     assert audio.samples(SAMPLE_RATE, 4410).any()
+
+
+def test_rebuild_reuses_opened_videos(renderer, media_files):
+    project = Project()
+    media = Media.from_file(media_files["video"])
+    project.add_media(media)
+    first, second = project.place(media), project.place(media)
+    renderer.rebuild(project)
+    readers = [video.source for video in renderer.sources]
+    expected = renderer.frame(0.5)
+
+    second.filters.brightness = 30
+    renderer.rebuild(project)
+    assert [video.source for video in renderer.sources] == readers
+    assert np.array_equal(renderer.frame(0.5), expected)
+
+    # clip rogné : même fichier ouvert, mais on lit bien le nouveau passage
+    project.trim_start(first, 0.5)
+    renderer.rebuild(project)
+    assert renderer.sources[0].source is readers[0]
+    fresh = PreviewRenderer(resolution=90)
+    fresh.rebuild(project)
+    assert np.array_equal(renderer.frame(0.7), fresh.frame(0.7))
+    fresh.close()
+
+    project.delete(second)
+    renderer.rebuild(project)
+    assert len(renderer.sources) == 1
+
+
+def test_sound_is_rebuilt_only_when_it_changes(media_files):
+    project = Project()
+    media = Media.from_file(media_files["audio"])
+    project.add_media(media)
+    clip = project.place(media)
+    audio = AudioRenderer()
+    audio.rebuild(project)
+    sounds = audio.sounds
+    project.add_text(0)
+    audio.rebuild(project)
+    assert audio.sounds is sounds
+    clip.audio.volume = 50
+    audio.rebuild(project)
+    assert audio.sounds is not sounds
+    audio.close()
