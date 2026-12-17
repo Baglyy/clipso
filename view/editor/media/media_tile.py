@@ -1,31 +1,15 @@
 """Vignette d'un média dans le panneau Médias."""
 
-from PyQt6.QtCore import QMimeData, QRectF, QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QMimeData, QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QDrag, QFont, QPainter
-from PyQt6.QtWidgets import QApplication, QFrame, QLabel, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QApplication, QFrame, QSizePolicy, QVBoxLayout, QWidget
 
 from view.painting import draw_image, draw_stripes, draw_waveform
 from view.theme import CLIP_COLORS, KIND_ICONS, WHITE, icon
+from view.widgets.elided_label import ElidedLabel
 
 MEDIA_MIME_TYPE = "application/x-clipso-media"
 EFFECT_MIME_TYPE = "application/x-clipso-effect"
-
-
-class ElidedLabel(QLabel):
-    """Texte sur une ligne, raccourci avec « … » s'il est trop long.
-    Un QLabel normal s'élargit pour tout afficher, et pousse la grille hors du panneau."""
-
-    def __init__(self, text: str):
-        super().__init__(text)
-        self.full_text = text
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-
-    def minimumSizeHint(self) -> QSize:
-        return QSize(0, super().minimumSizeHint().height())
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.setText(self.fontMetrics().elidedText(self.full_text, Qt.TextElideMode.ElideMiddle, self.width()))
 
 
 class MediaThumbnail(QWidget):
