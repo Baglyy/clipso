@@ -12,9 +12,10 @@ from PyQt6.QtWidgets import QFileDialog, QInputDialog, QMessageBox, QProgressDia
 
 from controller.audio_player import AudioPlayer
 from controller.workers import EstimateWorker, ExportWorker, ImportWorker, PreviewWorker
-from model.effects import EFFECTS, TIMED_EFFECTS, effect_thumbnail
-from model.export import ExportSettings, image_box, preview_frame
+from model.effects import ANIMATION_DURATION, EFFECTS, TIMED_EFFECTS, effect_thumbnail
+from model.export import ExportSettings, image_box, preview_frame, text_box
 from model.media import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, Media
+from model.preview import PREVIEW_RESOLUTION
 from model.project import IMAGE_DURATION, Project
 from model.project_file import EXTENSION, ProjectFileError, build_project, project_data, read, save
 from model.recent_projects import RecentProject, RecentProjects
@@ -31,6 +32,9 @@ PROJECT_FILTER = f"Projets Clipso (*{EXTENSION})"
 HISTORY_SIZE = 50
 FORBIDDEN_NAME_CHARACTERS = '/\\:*?"<>|'
 GESTURE_PAUSE = 1.0  # en secondes : au-delà, un nouveau réglage compte comme une nouvelle modification
+# mêmes limites que les curseurs des onglets Image et Texte
+MAX_IMAGE_SCALE = 200
+MIN_TEXT_SIZE, MAX_TEXT_SIZE = 12, 200
 SETTINGS_CLASSES = {"image": ImageSettings, "filters": Filters, "blur": Blur, "audio": AudioSettings, "effect": Effect}
 
 
@@ -49,6 +53,9 @@ class AppController:
         self.undo_stack = []
         self.redo_stack = []
         self.last_setting = None
+        # taille du clip au moment où on attrape son cadre dans l'aperçu
+        self.grabbed_size = None
+        self.box_remembered = False
         # pour retrouver le clip du model à partir du dict affiché dans la timeline
         self.view_clips = {}
         self.import_errors = []
@@ -111,6 +118,10 @@ class AppController:
         self.editor.timelinePanel.track_hidden_toggled.connect(self.set_track_hidden)
         self.editor.timelinePanel.track_locked_toggled.connect(self.set_track_locked)
         self.editor.propertiesPanel.settings_changed.connect(self.change_settings)
+        video_view = self.editor.previewPanel.videoView
+        video_view.clicked.connect(self.pick_clip)
+        video_view.box_grabbed.connect(self.grab_box)
+        video_view.box_dragged.connect(self.drag_box)
         self.editor.export_requested.connect(self.show_export)
         self.editor.position_shown.connect(self.request_preview)
         self.editor.playback_clock = self.audio_player.position
@@ -534,6 +545,7 @@ class AppController:
             return
         self.selected_clip = clip
         self.refresh()
+        self.skip_intro(clip)
         text_edit = self.editor.propertiesPanel.textPage.textContentEdit
         text_edit.setFocus()
         text_edit.selectAll()
@@ -681,6 +693,15 @@ class AppController:
             return
         self.selected_clip = clip
         self.selected_view_clip = view_clip
+        self.show_settings(clip)
+        if clip.kind == "image":
+            media = clip.media
+            info = f"{media.path.suffix[1:].upper()} · {media.width} × {media.height}"
+            page = self.editor.propertiesPanel.imagePage
+            page.set_image(media.name, info, to_qimage(media.thumbnail))
+        self.update_selection_box()
+
+    def show_settings(self, clip):
         text_values = asdict(clip.text_style)
         text_values["text"] = clip.text
         panel = self.editor.propertiesPanel
@@ -694,11 +715,6 @@ class AppController:
                 "effect": asdict(clip.effect or Effect()),
             }
         )
-        if clip.kind == "image":
-            media = clip.media
-            info = f"{media.path.suffix[1:].upper()} · {media.width} × {media.height}"
-            panel.imagePage.set_image(media.name, info, to_qimage(media.thumbnail))
-        self.update_selection_box()
 
     def change_settings(self, tab: str, values: dict):
         clip = self.selected_clip
@@ -741,15 +757,77 @@ class AppController:
 
     def update_selection_box(self):
         clip = self.selected_clip
-        seconds = self.editor.timeline.position
         box = None
-        if clip is not None and clip.kind == "image" and clip.start <= seconds < clip.end:
-            track = next(track for track in self.project.tracks if any(c is clip for c in track.clips))
-            if not track.hidden:
-                width, height = size = self.project.frame_size()
-                x, y, box_width, box_height = image_box(clip, size, size)
-                box = QRectF(x / width, y / height, box_width / width, box_height / height)
+        if clip is not None and not self.project.track_of(clip).hidden:
+            box = self.clip_box(clip)
         self.editor.previewPanel.videoView.set_selection(box)
+
+    def clip_box(self, clip) -> QRectF | None:
+        """Cadre d'une image ou d'un texte dans l'aperçu, en fractions. None s'il n'est pas affiché."""
+        if not clip.start <= self.editor.timeline.position < clip.end:
+            return None
+        if clip.kind == "image":
+            width, height = size = self.project.frame_size()
+            box = image_box(clip, size, size)
+        elif clip.kind == "text" and clip.text.strip():
+            width, height = size = self.project.frame_size(PREVIEW_RESOLUTION)
+            box = text_box(clip, size)
+        else:
+            return None
+        return QRectF(box[0] / width, box[1] / height, box[2] / width, box[3] / height)
+
+    # Souris dans l'aperçu
+
+    def pick_clip(self, x: float, y: float):
+        """Sélectionne l'image ou le texte sous la souris. La première piste est au-dessus."""
+        for track, view_track in zip(self.project.tracks, self.editor.timeline.tracks, strict=True):
+            if track.hidden or track.locked:
+                continue
+            for clip, view_clip in zip(track.clips, view_track["clips"], strict=True):
+                box = self.clip_box(clip)
+                if box is not None and box.contains(x, y):
+                    self.editor.select_clip(view_clip)
+                    return
+
+    def grab_box(self):
+        self.editor.pause()
+        clip = self.selected_clip
+        self.grabbed_size = clip.image.scale if clip.kind == "image" else clip.text_style.size
+        # un nouveau geste : un seul retour en arrière, même si on s'arrête en route
+        self.box_remembered = False
+
+    def skip_intro(self, clip):
+        """Pendant son animation d'entrée, le clip est invisible ou déplacé : on avance juste après."""
+        if clip.kind == "text":
+            intro = 0 if clip.text_style.animation == "none" else ANIMATION_DURATION
+        else:
+            intro = clip.filters.fade_in
+        visible_at = clip.start + min(intro, clip.duration * 0.9)
+        if self.editor.timeline.position < visible_at:
+            self.editor.seek(visible_at)
+
+    def drag_box(self, x: float, y: float, ratio: float):
+        """x, y : centre voulu (en fractions). ratio : taille par rapport au moment où on a attrapé le cadre."""
+        clip = self.selected_clip
+        if clip is None or self.project.track_of(clip).locked or self.clip_box(clip) is None:
+            return
+        if not self.box_remembered:
+            self.remember()
+            self.box_remembered = True
+            self.skip_intro(clip)
+        # le centre reste dans l'image, sinon on ne pourrait plus rattraper le clip
+        x, y = min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0)
+        if clip.kind == "image":
+            clip.image.scale = min(max(round(self.grabbed_size * ratio), 1), MAX_IMAGE_SCALE)
+            clip.image.x, clip.image.y = round(x * 100, 1), round(y * 100, 1)
+        else:
+            style = clip.text_style
+            style.size = min(max(round(self.grabbed_size * ratio), MIN_TEXT_SIZE), MAX_TEXT_SIZE)
+            center = self.clip_box(clip).center()
+            style.shift_x = round(style.shift_x + (x - center.x()) * 100, 2)
+            style.shift_y = round(style.shift_y + (y - center.y()) * 100, 2)
+        self.show_settings(clip)
+        self.update_preview()
 
     # Export
 

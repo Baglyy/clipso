@@ -4,6 +4,7 @@ import math
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import imageio_ffmpeg
@@ -17,6 +18,7 @@ from moviepy import (
     TextClip,
     VideoFileClip,
     afx,
+    vfx,
 )
 from moviepy.audio.AudioClip import AudioArrayClip
 
@@ -174,8 +176,11 @@ def _write_gif(video, settings: ExportSettings, path: Path, logger):
         subprocess.run(command, check=True, capture_output=True)
 
 
-def build_video(project: Project, size: tuple[int, int], sources: list, with_audio: bool = True) -> CompositeVideoClip:
-    """Les fichiers ouverts sont ajoutés à sources : à refermer avec close_sources()."""
+def build_video(
+    project: Project, size: tuple[int, int], sources: list, with_audio: bool = True, opened: list | None = None
+) -> CompositeVideoClip:
+    """Les fichiers ouverts sont ajoutés à sources : à refermer avec close_sources().
+    opened : vidéos déjà ouvertes, reprises (et retirées de la liste) au lieu d'être rouvertes."""
     layers = [ColorClip(size, color=(0, 0, 0), duration=project.duration)]
     reference = project.frame_size()
     # la première piste est au-dessus, donc on empile à partir de la dernière
@@ -190,7 +195,7 @@ def build_video(project: Project, size: tuple[int, int], sources: list, with_aud
                 continue
             if clip.kind == "audio" or track.hidden:
                 continue
-            picture = _picture(clip, size, reference, sources)
+            picture = _picture(clip, size, reference, sources, opened or [])
             if clip.kind == "image" and clip.image.blend != "normal":
                 below = CompositeVideoClip(layers, size=size).with_duration(project.duration)
                 layers = [_blended(below, picture, clip, size)]
@@ -214,7 +219,7 @@ def _with_effects(video, clips: list[Clip]):
                 frame = apply_effect(frame, clip, t - clip.start)
         return frame
 
-    return video.transform(process)
+    return _mapped(video, process)
 
 
 def _blended(below, picture, clip: Clip, size: tuple[int, int]):
@@ -231,10 +236,63 @@ def _blended(below, picture, clip: Clip, size: tuple[int, int]):
         mixed = blend(frame, top, clip.image.blend)
         return (frame * (1 - alpha) + mixed * alpha).astype("uint8")
 
-    return below.transform(process)
+    return _mapped(below, process)
 
 
-def _picture(clip: Clip, size: tuple[int, int], reference: tuple[int, int], sources: list):
+@dataclass(eq=False)
+class OpenedVideo:
+    """Vidéo ouverte avec FFmpeg, et le passage utilisé par un clip."""
+
+    path: Path
+    target: tuple[int, int] | None
+    source: VideoFileClip
+    in_point: float = -1.0
+    duration: float = 0.0
+    passage: VideoFileClip | None = None
+
+    def close(self):
+        self.source.close()
+
+
+def _open_video(clip: Clip, target: tuple[int, int] | None, opened: list[OpenedVideo]) -> OpenedVideo:
+    path = clip.media.path
+    same_file = [video for video in opened if video.path == path and video.target == target]
+    # de préférence celle qui lisait déjà ce passage
+    same_file.sort(key=lambda video: (video.in_point, video.duration) != (clip.in_point, clip.duration))
+    if same_file:
+        video = same_file[0]
+        opened.remove(video)
+    else:
+        video = OpenedVideo(path, target, VideoFileClip(str(path), audio=False, target_resolution=target))
+    if (video.in_point, video.duration) != (clip.in_point, clip.duration):
+        video.in_point, video.duration = clip.in_point, clip.duration
+        video.passage = video.source.subclipped(clip.in_point, clip.in_point + clip.duration)
+    return video
+
+
+def _mapped(layer, process):
+    """Comme layer.transform(process), mais sans lire la première image : pour une vidéo,
+    FFmpeg devrait revenir au début à chaque réglage."""
+    result = layer.copy()
+    result.frame_function = lambda t: process(layer.get_frame, t)
+    return result
+
+
+@lru_cache(maxsize=4)
+def _load_image(path: Path, modified: float) -> ImageClip:
+    return ImageClip(str(path))
+
+
+# gardé en mémoire : réduire une grande photo à chaque réglage est lent
+@lru_cache(maxsize=16)
+def _resized_image(path: Path, modified: float, factor: float) -> ImageClip:
+    layer = _load_image(path, modified)
+    # au moins 1 pixel, sinon une petite image réduite au minimum fait planter le calcul
+    size = max(1, round(layer.w * factor)), max(1, round(layer.h * factor))
+    return layer if factor == 1 else layer.resized(size)
+
+
+def _picture(clip: Clip, size: tuple[int, int], reference: tuple[int, int], sources: list, opened: list):
     if clip.kind == "text":
         layer = _text(clip, size).with_duration(clip.duration)
         return animate_text(layer, clip.text_style.animation).with_start(clip.start)
@@ -246,16 +304,16 @@ def _picture(clip: Clip, size: tuple[int, int], reference: tuple[int, int], sour
         if media.width and media.height:
             factor = min(size[0] / media.width, size[1] / media.height)
             target = (even(media.width * factor), even(media.height * factor))
-        source = VideoFileClip(str(media.path), audio=False, target_resolution=target)
-        sources.append(source)
-        layer = source.subclipped(clip.in_point, clip.in_point + clip.duration)
+        video = _open_video(clip, target, opened)
+        sources.append(video)
+        layer = video.passage
         position = "center"
     else:
         settings = clip.image
-        layer = ImageClip(str(clip.media.path))
-        factor = image_factor(layer.w, layer.h, clip, size, reference)
-        if factor != 1:
-            layer = layer.resized(factor)
+        path = clip.media.path
+        modified = path.stat().st_mtime
+        original = _load_image(path, modified)
+        layer = _resized_image(path, modified, image_factor(original.w, original.h, clip, size, reference))
         if settings.rotation:
             if layer.mask is None:
                 # sinon les coins ajoutés par la rotation sont noirs
@@ -268,27 +326,77 @@ def _picture(clip: Clip, size: tuple[int, int], reference: tuple[int, int], sour
 
     if not clip.filters.is_neutral or clip.blur.intensity:
         filters, blur = clip.filters, clip.blur
-        layer = layer.image_transform(lambda frame: apply_blur(apply_filters(frame, filters), blur))
-    return layer.with_duration(clip.duration).with_start(clip.start).with_position(position)
+
+        def retouch(frame):
+            return apply_blur(apply_filters(frame, filters), blur)
+
+        if clip.kind == "video":
+            layer = _mapped(layer, lambda get_frame, t: retouch(get_frame(t)))
+        else:
+            # image fixe : calculé une seule fois
+            layer = layer.image_transform(retouch)
+    layer = layer.with_duration(clip.duration)
+    fades = []
+    if clip.filters.fade_in:
+        fades.append(vfx.CrossFadeIn(min(clip.filters.fade_in, clip.duration)))
+    if clip.filters.fade_out:
+        fades.append(vfx.CrossFadeOut(min(clip.filters.fade_out, clip.duration)))
+    if fades:
+        layer = layer.with_effects(fades)
+    return layer.with_start(clip.start).with_position(position)
 
 
 def _text(clip: Clip, size: tuple[int, int]):
     style = clip.text_style
-    font_size = max(8, round(style.size * min(size) / 1080))
-    layer = TextClip(
-        font=str(FONTS_FOLDER / FONT_FILES.get(style.font, FONT_FILES["Nunito Black"])),
-        text=clip.text,
+    font_size = _font_size(clip, size)
+    layer = _text_layer(clip.text, style.font, font_size, style.color, style.align)
+    return layer.with_position(_text_position(clip, size, layer.size))
+
+
+def _font_size(clip: Clip, size: tuple[int, int]) -> int:
+    return max(8, round(clip.text_style.size * min(size) / 1080))
+
+
+# gardé en mémoire : le même texte est redemandé à chaque image pour dessiner le cadre de sélection
+@lru_cache(maxsize=32)
+def _text_layer(text: str, font: str, font_size: int, color: str, align: str) -> TextClip:
+    return TextClip(
+        font=str(FONTS_FOLDER / FONT_FILES.get(font, FONT_FILES["Nunito Black"])),
+        text=text,
         font_size=font_size,
-        color=style.color,
+        color=color,
         stroke_color="black",
         stroke_width=max(1, font_size // 40),
-        text_align=style.align,
+        text_align=align,
         # sans cette marge, moviepy coupe le bas des lettres (g, p, q…)
         margin=(10, font_size // 3),
     )
+
+
+def _text_position(clip: Clip, size: tuple[int, int], layer_size: tuple[int, int]) -> tuple[float, float]:
+    style = clip.text_style
     margin = size[0] * TEXT_MARGIN
-    x = {"left": margin, "right": size[0] - margin - layer.w}.get(style.align, (size[0] - layer.w) / 2)
-    return layer.with_position((x, size[1] * TEXT_CENTER_Y - layer.h / 2))
+    x = {"left": margin, "right": size[0] - margin - layer_size[0]}.get(style.align, (size[0] - layer_size[0]) / 2)
+    y = size[1] * TEXT_CENTER_Y - layer_size[1] / 2
+    return x + size[0] * style.shift_x / 100, y + size[1] * style.shift_y / 100
+
+
+def text_box(clip: Clip, size: tuple[int, int]) -> tuple[float, float, float, float]:
+    """(x, y, largeur, hauteur) en pixels des lettres, sans la marge autour."""
+    style = clip.text_style
+    arguments = clip.text, style.font, _font_size(clip, size), style.color, style.align
+    x, y = _text_position(clip, size, _text_layer(*arguments).size)
+    left, top, width, height = _letters_box(*arguments)
+    return x + left, y + top, width, height
+
+
+@lru_cache(maxsize=32)
+def _letters_box(*arguments) -> tuple[int, int, int, int]:
+    rows, columns = np.nonzero(_text_layer(*arguments).mask.get_frame(0))
+    if not len(rows):
+        return 0, 0, *_text_layer(*arguments).size
+    left, top = int(columns.min()), int(rows.min())
+    return left, top, int(columns.max()) - left + 1, int(rows.max()) - top + 1
 
 
 def audible_clips(project: Project) -> list[Clip]:
@@ -303,14 +411,28 @@ def audible_clips(project: Project) -> list[Clip]:
 
 
 def build_sound(clip: Clip, sources: list):
-    source = AudioFileClip(str(clip.media.path))
-    sources.append(source)
-    sound = source.subclipped(clip.in_point, clip.in_point + clip.duration)
+    path = clip.media.path
     if clip.audio.effect != "none":
-        # l'effet a besoin de tout le son d'un coup (une voix aiguë dépend des sons d'avant et d'après)
-        samples = read_samples(sound, SOUND_RATE)
-        sound = AudioArrayClip(apply_audio_effect(samples, SOUND_RATE, clip.audio.effect), fps=SOUND_RATE)
+        # la date du fichier : s'il est remplacé sur le disque, l'effet est recalculé
+        samples = _voice(path, path.stat().st_mtime, clip.in_point, clip.duration, clip.audio.effect)
+        sound = AudioArrayClip(samples, fps=SOUND_RATE)
+    else:
+        source = AudioFileClip(str(path))
+        sources.append(source)
+        sound = source.subclipped(clip.in_point, clip.in_point + clip.duration)
     return _apply_audio(sound, clip.audio, clip.media.max_volume, clip.duration).with_start(clip.start)
+
+
+# gardé en mémoire : sinon l'effet serait recalculé à chaque réglage du projet
+@lru_cache(maxsize=8)
+def _voice(path: Path, modified: float, in_point: float, duration: float, effect: str) -> np.ndarray:
+    source = AudioFileClip(str(path))
+    try:
+        # l'effet a besoin de tout le son d'un coup (une voix aiguë dépend des sons d'avant et d'après)
+        samples = read_samples(source.subclipped(in_point, in_point + duration), SOUND_RATE)
+    finally:
+        source.close()
+    return apply_audio_effect(samples, SOUND_RATE, effect)
 
 
 def read_samples(sound, rate: int) -> np.ndarray:

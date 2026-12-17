@@ -19,6 +19,8 @@ class TextPage(QWidget):
         super().__init__(parent)
         uic.loadUi(Path(__file__).parent / "text_page.ui", self)
 
+        # position choisie à la souris dans l'aperçu
+        self.shift = (0.0, 0.0)
         bind_value_label(self.textSizeSlider, self.textSizeValue, lambda v: f"{v} px")
         self.fontCombo.addItems(FONTS)
 
@@ -47,8 +49,14 @@ class TextPage(QWidget):
         self.textContentEdit.textEdited.connect(self.changed)
         self.fontCombo.currentIndexChanged.connect(self.changed)
         self.textSizeSlider.valueChanged.connect(self.changed)
+        for button in self.aligns:
+            button.clicked.connect(self._reset_shift)
         for button in [*self.colors, *self.aligns, *self.animations]:
             button.clicked.connect(self.changed)
+
+    def _reset_shift(self):
+        # « à gauche » remet vraiment le texte à gauche, à la hauteur choisie
+        self.shift = (0.0, self.shift[1])
 
     @staticmethod
     def _paint_swatch(button, color: str):
@@ -67,14 +75,18 @@ class TextPage(QWidget):
             "color": checked_value(self.colors),
             "align": checked_value(self.aligns),
             "animation": checked_value(self.animations),
+            "shift_x": self.shift[0],
+            "shift_y": self.shift[1],
         }
 
     def set_values(self, values: dict):
         self.blockSignals(True)
-        self.textContentEdit.setText(values["text"])
+        if self.textContentEdit.text() != values["text"]:
+            self.textContentEdit.setText(values["text"])
         self.fontCombo.setCurrentText(values["font"])
         self.textSizeSlider.setValue(values["size"])
         check_value(self.colors, values["color"])
         check_value(self.aligns, values["align"])
         check_value(self.animations, values["animation"])
+        self.shift = (values["shift_x"], values["shift_y"])
         self.blockSignals(False)

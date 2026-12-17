@@ -245,14 +245,14 @@ def test_paint_effect_track(timeline, qtbot):
     timeline.repaint()
 
 
-def drop(timeline, x, y, media_index=1, duration=0.5):
+def drop(timeline, x, y, media_index=1, duration=0.5, kind="video"):
     from PyQt6.QtCore import QMimeData, QPointF
     from PyQt6.QtGui import QDropEvent
 
     from view.editor.media.media_tile import MEDIA_MIME_TYPE
 
     mime = QMimeData()
-    mime.setData(MEDIA_MIME_TYPE, f"{media_index}:{duration}".encode())
+    mime.setData(MEDIA_MIME_TYPE, f"{media_index}:{duration}:{kind}".encode())
     event = QDropEvent(
         QPointF(x, y), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
     )
@@ -277,17 +277,12 @@ def test_drop_on_taken_place_goes_after(timeline, qtbot):
     assert blocker.args[2] == pytest.approx(10.0)
 
 
-def test_drop_after_last_clip_with_magnet_follows_it(timeline, qtbot):
+def test_drop_after_last_clip_of_main_track_follows_it(timeline, qtbot):
     timeline.set_tracks(timeline.tracks, 30)
     rows = [row for _, row in timeline.track_rects()]
-    timeline.snapping = True
     with qtbot.waitSignal(timeline.media_dropped) as blocker:
         drop(timeline, timeline.x_for(20.0), rows[0].center().y(), duration=3)
     assert blocker.args[2] == pytest.approx(10.0)
-    timeline.snapping = False
-    with qtbot.waitSignal(timeline.media_dropped) as blocker:
-        drop(timeline, timeline.x_for(20.0), rows[0].center().y(), duration=3)
-    assert blocker.args[2] == pytest.approx(20.0, abs=0.1)
 
 
 def test_drag_shows_where_media_will_land(timeline):
@@ -297,7 +292,7 @@ def test_drag_shows_where_media_will_land(timeline):
     from view.editor.media.media_tile import MEDIA_MIME_TYPE
 
     mime = QMimeData()
-    mime.setData(MEDIA_MIME_TYPE, b"0:2")
+    mime.setData(MEDIA_MIME_TYPE, b"0:2:audio")
     row = list(timeline.track_rects())[1][1]
     event = QDragMoveEvent(
         QPoint(round(timeline.x_for(3.0)), round(row.center().y())),
@@ -342,7 +337,7 @@ def test_drag_over_track_highlights_only_media(timeline, mime_type, highlighted)
     from view.editor.media.media_tile import EFFECT_MIME_TYPE, MEDIA_MIME_TYPE
 
     mime = QMimeData()
-    mime.setData(EFFECT_MIME_TYPE if mime_type == "effect" else MEDIA_MIME_TYPE, b"1")
+    mime.setData(EFFECT_MIME_TYPE if mime_type == "effect" else MEDIA_MIME_TYPE, b"1:5:video")
     row = list(timeline.track_rects())[1][1]
     event = QDragMoveEvent(
         QPointF(50, row.center().y()).toPoint(),
@@ -567,13 +562,26 @@ def test_paint_keyframes(marked):
     assert marked.grab().toImage().pixelColor(point).name() != GREEN.lower()
 
 
-@pytest.mark.parametrize(("snapping", "expected"), [(True, 1.0), (False, None)])
-def test_magnet_sticks_clip_to_neighbour(timeline, qtbot, snapping, expected):
-    timeline.snapping = snapping
-    pps = timeline.pixels_per_second()
-    center = clip_rects(timeline, 0)[0].center().toPoint()
-    # la fin du clip (5 s) arrive 4 pixels avant le clip suivant (6 s)
-    shift = round(pps) - 4
-    with qtbot.waitSignal(timeline.clip_moved) as blocker:
-        drag(qtbot, timeline, center, center + QPoint(shift, 0))
-    assert blocker.args[2] == pytest.approx(expected if expected is not None else shift / pps, abs=0.01)
+@pytest.fixture
+def layers(timeline):
+    """Vidéo 2 vide au-dessus de Vidéo 1, occupée de 0 à 10 s."""
+    video = {"name": "a.mp4", "kind": "video", "start": 0.0, "duration": 10.0, "color": "#3498DB"}
+    timeline.set_tracks(
+        [{"name": "Vidéo 2", "kind": "overlay", "clips": []}, {"name": "Vidéo 1", "kind": "video", "clips": [video]}],
+        20,
+    )
+    return [row.center().y() for _, row in timeline.track_rects()]
+
+
+@pytest.mark.parametrize("row", [0, 1])
+def test_image_lands_above_video_under_the_mouse(timeline, qtbot, layers, row):
+    with qtbot.waitSignal(timeline.media_dropped) as blocker:
+        drop(timeline, timeline.x_for(4.0), layers[row], duration=3, kind="image")
+    assert blocker.args[1] == 0
+    assert blocker.args[2] == pytest.approx(4.0, abs=0.1)
+
+
+def test_video_on_main_track_still_follows(timeline, qtbot, layers):
+    with qtbot.waitSignal(timeline.media_dropped) as blocker:
+        drop(timeline, timeline.x_for(4.0), layers[1], duration=3)
+    assert blocker.args[1:] == [1, 10.0]

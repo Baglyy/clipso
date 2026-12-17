@@ -55,6 +55,8 @@ TEXT_VALUES = {
     "color": "#F2C24B",
     "align": "left",
     "animation": "zoom",
+    "shift_x": 12.5,
+    "shift_y": -30.0,
 }
 
 
@@ -76,3 +78,10 @@ def test_user_changes_emit_changed(page, qtbot):
     with qtbot.waitSignal(page.changed):
         qtbot.keyClicks(page.textContentEdit, "a")
     assert page.values()["align"] == "right"
+
+
+def test_align_button_puts_text_back_in_place(page, qtbot):
+    page.set_values(TEXT_VALUES)
+    with qtbot.waitSignal(page.changed):
+        page.alignRightButton.click()
+    assert (page.values()["align"], page.values()["shift_x"], page.values()["shift_y"]) == ("right", 0, -30)

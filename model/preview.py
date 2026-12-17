@@ -1,5 +1,7 @@
 """Aperçu du montage : l'image et le son à un instant donné, calculés comme à l'export."""
 
+from dataclasses import astuple
+
 import numpy as np
 
 from model.export import audible_clips, build_sound, build_video, close_sources
@@ -14,8 +16,8 @@ READ_SIZE = 441
 
 
 class PreviewRenderer:
-    """Assembler le montage est lent (chaque vidéo est ouverte avec FFmpeg) : on le garde
-    entre deux images et on ne le refait que si le projet change, avec rebuild()."""
+    """On garde le montage entre deux images et on ne le refait que si le projet change, avec rebuild().
+    Ouvrir une vidéo avec FFmpeg est lent : celles déjà ouvertes resservent d'un rebuild() à l'autre."""
 
     def __init__(self, resolution: int = PREVIEW_RESOLUTION):
         self.resolution = resolution
@@ -23,9 +25,13 @@ class PreviewRenderer:
         self.sources = []
 
     def rebuild(self, project: Project):
-        self.close()
-        if project.duration > 0:
-            self.video = build_video(project, project.frame_size(self.resolution), self.sources, with_audio=False)
+        opened, self.sources, self.video = self.sources, [], None
+        try:
+            if project.duration > 0:
+                size = project.frame_size(self.resolution)
+                self.video = build_video(project, size, self.sources, with_audio=False, opened=opened)
+        finally:
+            close_sources(opened)
 
     def frame(self, time: float) -> np.ndarray | None:
         if self.video is None:
@@ -46,10 +52,17 @@ class AudioRenderer:
     def __init__(self):
         self.sounds = []
         self.sources = []
+        self.built = None
 
     def rebuild(self, project: Project):
+        clips = audible_clips(project)
+        wanted = [(clip.media.path, clip.start, clip.in_point, clip.duration, astuple(clip.audio)) for clip in clips]
+        if wanted == self.built:
+            # on a changé l'image, pas le son
+            return
         self.close()
-        for clip in audible_clips(project):
+        self.built = wanted
+        for clip in clips:
             try:
                 self.sounds.append(build_sound(clip, self.sources))
             except Exception:
@@ -81,3 +94,4 @@ class AudioRenderer:
         close_sources(self.sources)
         self.sources = []
         self.sounds = []
+        self.built = None

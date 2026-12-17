@@ -23,6 +23,8 @@ class FullscreenView(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.videoView = VideoView()
         self.videoView.rounded = False
+        # sinon l'aperçu garde les clics, et le double-clic ne ferme plus
+        self.videoView.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.videoView.set_aspect(aspect)
         layout.addWidget(self.videoView)
 
