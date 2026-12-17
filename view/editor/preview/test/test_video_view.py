@@ -1,5 +1,5 @@
 import pytest
-from PyQt6.QtCore import QRectF
+from PyQt6.QtCore import QPointF, QRectF, Qt
 from PyQt6.QtGui import QColor, QImage
 
 from view.editor.preview.video_view import DEFAULT_ASPECT, VideoView
@@ -71,3 +71,21 @@ def test_paint_event_does_not_crash(qtbot, view, image, selection):
     view.show_image(image)
     view.set_selection(selection)
     view.repaint()
+
+
+def test_hover_changes_cursor(qtbot, view):
+    view.resize(640, 360)
+    view.set_selection(QRectF(0.25, 0.25, 0.5, 0.5))
+    # un widget caché ne reçoit pas le survol
+    view.show()
+    rect = view.selection_rect()
+    shapes = []
+    for pos in (rect.center(), rect.bottomRight(), rect.topRight(), QPointF(5, 5)):
+        qtbot.mouseMove(view, pos=pos.toPoint())
+        shapes.append(view.cursor().shape())
+    assert shapes == [
+        Qt.CursorShape.SizeAllCursor,
+        Qt.CursorShape.SizeFDiagCursor,
+        Qt.CursorShape.SizeBDiagCursor,
+        Qt.CursorShape.ArrowCursor,
+    ]

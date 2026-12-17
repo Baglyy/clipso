@@ -43,11 +43,6 @@ class TimelinePanel(QWidget):
         self.addTrackButton.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.selectionIcon.setPixmap(icon("cursor").pixmap(16, 16))
 
-        self.magnetButton.setIconSize(QSize(18, 18))
-        clickable(self.magnetButton)
-        self.magnetButton.toggled.connect(self._update_magnet_icon)
-        self._update_magnet_icon(self.magnetButton.isChecked())
-
         self.keyframesButton.setIconSize(QSize(18, 18))
         clickable(self.keyframesButton)
         self.keyframesButton.toggled.connect(self._update_keyframes_icon)
@@ -61,10 +56,6 @@ class TimelinePanel(QWidget):
         self.timelineView.content_width_changed.connect(self._update_scrollbar)
         self.timelineScrollBar.valueChanged.connect(self.timelineView.set_offset)
         self.timelineView.clip_selected.connect(lambda track, clip: self.timelineSelectionLabel.setText(clip["name"]))
-
-    def _update_magnet_icon(self, checked: bool):
-        self.magnetButton.setIcon(icon("magnet", WHITE if checked else INK))
-        self.timelineView.snapping = checked
 
     def _update_keyframes_icon(self, checked: bool):
         self.keyframesButton.setIcon(icon("diamond", WHITE if checked else INK))

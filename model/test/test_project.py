@@ -534,3 +534,47 @@ def test_locked_track_is_kept():
     track.locked = True
     with pytest.raises(ValueError, match="verrouillée"):
         project.delete_track(track)
+
+
+def test_cut_keeps_cross_fades_at_the_ends(edited):
+    video = edited.tracks[1].clips[0]
+    video.filters.fade_in, video.filters.fade_out = 0.5, 0.8
+    right = edited.cut(video, video.start + video.duration / 2)
+    assert (video.filters.fade_in, video.filters.fade_out) == (0.5, 0)
+    assert (right.filters.fade_in, right.filters.fade_out) == (0, 0.8)
+
+
+def test_image_dropped_on_video_goes_above():
+    project = project_with_overlay()
+    overlay, main = project.tracks[0], project.tracks[1]
+    project.place(media("video", 10), main)
+    first = project.place(media("image"), main, 4)
+    assert project.track_of(first) is overlay and first.start == 4
+    # Vidéo 2 est prise à ce moment : nouvelle piste au-dessus
+    second = project.place(media("image"), main, 5)
+    assert second.start == 5 and project.track_of(second) is project.tracks[0]
+    assert [track.name for track in project.tracks[:3]] == ["Vidéo 3", "Vidéo 2", "Vidéo 1"]
+    # à un endroit libre, l'image reste sur la piste visée
+    assert project.track_of(project.place(media("image"), main, 10)) is main
+
+
+def test_image_moved_onto_video_stays_above():
+    project = project_with_overlay()
+    overlay, main = project.tracks[0], project.tracks[1]
+    project.place(media("video", 10), main)
+    image = project.place(media("image"), overlay, 12)
+    project.move(image, main, 3)
+    assert project.track_of(image) is overlay and image.start == 3
+    # décalage plus petit que sa durée : pas de piste créée pour rien
+    project.move(image, main, 4)
+    assert project.track_of(image) is overlay and image.start == 4
+
+
+def test_image_dropped_on_busy_video_creates_track_above():
+    """Nouveau projet (sans Vidéo 2) : une image déposée sur la vidéo crée la piste au-dessus."""
+    project = Project()
+    main = project.tracks[0]
+    project.place(media("video", 10), main)
+    image = project.place(media("image"), main, 4)
+    assert project.track_of(image).name == "Vidéo 2" and image.start == 4
+    assert [track.name for track in project.tracks] == ["Vidéo 2", "Vidéo 1", "Audio 1"]

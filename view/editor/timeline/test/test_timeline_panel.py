@@ -51,22 +51,7 @@ def test_initial_state(panel):
     """Vérifie l'état initial des composants du panneau."""
     assert panel.testAttribute(Qt.WidgetAttribute.WA_StyledBackground)
     assert panel.headers == []
-    assert not panel.magnetButton.icon().isNull()
     assert not panel.selectionIcon.pixmap().isNull()
-
-
-def test_magnet_button_toggle(panel, qtbot):
-    """Vérifie que le basculement du bouton aimant met à jour l'icône sans erreur."""
-    initial_checked = panel.magnetButton.isChecked()
-
-    qtbot.mouseClick(panel.magnetButton, Qt.MouseButton.LeftButton)
-    assert panel.magnetButton.isChecked() != initial_checked
-    assert not panel.magnetButton.icon().isNull()
-
-    # Rétablissement
-    qtbot.mouseClick(panel.magnetButton, Qt.MouseButton.LeftButton)
-    assert panel.magnetButton.isChecked() == initial_checked
-    assert not panel.magnetButton.icon().isNull()
 
 
 # ---------------------------------------------------------------------------

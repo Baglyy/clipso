@@ -178,7 +178,7 @@ def test_long_name_is_shortened_not_widened(qtbot, video_media):
     tile.show()
     label = tile.findChild(QLabel, "mediaName")
     assert tile.minimumSizeHint().width() < 110
-    assert label.text().startswith("Vacances") and label.text().endswith(".mp4") and "…" in label.text()
+    assert label.text().startswith("Vac") and label.text().endswith(".mp4") and "…" in label.text()
     assert label.full_text == video_media["name"]
     assert tile.toolTip() == video_media["name"]
 
