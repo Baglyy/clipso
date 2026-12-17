@@ -18,6 +18,7 @@ class TimelinePanel(QWidget):
     track_hidden_toggled = pyqtSignal(int, bool)
     track_locked_toggled = pyqtSignal(int, bool)
     add_track_requested = pyqtSignal(str)  # "overlay", "audio" ou "effect"
+    track_delete_requested = pyqtSignal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -87,6 +88,7 @@ class TimelinePanel(QWidget):
             header = TrackHeader(track, TRACK_HEIGHTS[track["kind"]])
             header.visibility_button.toggled.connect(lambda hidden, i=index: self.track_hidden_toggled.emit(i, hidden))
             header.lock_button.toggled.connect(lambda locked, i=index: self.track_locked_toggled.emit(i, locked))
+            header.delete_requested.connect(lambda i=index: self.track_delete_requested.emit(i))
             layout.addWidget(header)
             self.headers.append(header)
         layout.addStretch()

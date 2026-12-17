@@ -1,5 +1,6 @@
 import pytest
-from PyQt6.QtCore import QSize, Qt
+from PyQt6.QtCore import QEvent, QPointF, QSize, Qt
+from PyQt6.QtGui import QEnterEvent
 from PyQt6.QtWidgets import QLabel
 
 # Adapter l'import selon l'arborescence de votre projet
@@ -59,7 +60,8 @@ def test_initial_properties(video_header, video_track_data):
     assert layout is not None
     assert layout.contentsMargins().left() == 10
     assert layout.contentsMargins().right() == 6
-    assert layout.spacing() == 6
+    # 4 px : assez de place pour « Vidéo 2 » quand la corbeille remplace l'icône
+    assert layout.spacing() == 4
 
     # Vérification du label affichant le nom de la piste
     name_label = video_header.findChild(QLabel, "trackName")
@@ -164,3 +166,87 @@ def test_paint_event_does_not_crash(video_header, qtbot):
     video_header.show()
     qtbot.waitExposed(video_header)
     video_header.repaint()
+
+
+def hover(header, inside: bool):
+    if inside:
+        header.enterEvent(QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
+    else:
+        header.leaveEvent(QEvent(QEvent.Type.Leave))
+
+
+def test_trash_appears_on_hover(qtbot, video_track_data):
+    header = TrackHeader(video_track_data, 50)
+    qtbot.addWidget(header)
+    header.show()
+    assert header.delete_button.isHidden()
+    hover(header, True)
+    assert not header.delete_button.isHidden()
+    assert header.kind_icon.isHidden()
+    with qtbot.waitSignal(header.delete_requested):
+        header.delete_button.click()
+    hover(header, False)
+    assert header.delete_button.isHidden()
+    assert not header.kind_icon.isHidden()
+
+
+def test_kept_track_has_no_trash_and_explains_why(qtbot, video_track_data, qapp):
+    video_track_data["delete_problem"] = "Clipso a besoin d'au moins une piste vidéo."
+    header = TrackHeader(video_track_data, 50)
+    qtbot.addWidget(header)
+    hover(header, True)
+    assert header.delete_button.isHidden()
+    delete, reason = header.context_menu().actions()
+    assert not delete.isEnabled()
+    assert reason.text() == "Clipso a besoin d'au moins une piste vidéo."
+
+
+def test_context_menu_deletes(qtbot, video_track_data):
+    header = TrackHeader(video_track_data, 50)
+    qtbot.addWidget(header)
+    (delete,) = header.context_menu().actions()
+    assert delete.text() == "Supprimer la piste" and delete.isEnabled()
+    with qtbot.waitSignal(header.delete_requested):
+        delete.trigger()
+
+
+def test_locking_hides_the_trash(qtbot, video_track_data):
+    header = TrackHeader(video_track_data, 50)
+    qtbot.addWidget(header)
+    header.show()
+    hover(header, True)
+    header.set_delete_problem("La piste est verrouillée.")
+    assert header.delete_button.isHidden()
+    hover(header, True)
+    assert header.delete_button.isHidden()
+    header.set_delete_problem(None)
+    hover(header, True)
+    assert not header.delete_button.isHidden()
+
+
+def test_long_name_leaves_room_for_buttons(qtbot, video_track_data):
+    video_track_data["name"] = "Vidéo 2"
+    header = TrackHeader(video_track_data, 50)
+    qtbot.addWidget(header)
+    header.setFixedWidth(150)
+    header.show()
+    hover(header, True)
+    qtbot.wait(10)
+    for button in (header.visibility_button, header.lock_button, header.delete_button):
+        assert button.geometry().right() <= header.width(), button.toolTip()
+    # la corbeille remplace l'icône du type : un nom habituel reste entier au survol
+    assert header.kind_icon.isHidden()
+    assert header.findChild(QLabel, "trackName").text() == "Vidéo 2"
+
+
+def test_very_long_name_is_shortened(qtbot, video_track_data):
+    video_track_data["name"] = "Une piste au nom vraiment très long"
+    header = TrackHeader(video_track_data, 50)
+    qtbot.addWidget(header)
+    header.setFixedWidth(150)
+    header.show()
+    qtbot.wait(10)
+    name = header.findChild(QLabel, "trackName")
+    # raccourci proprement plutôt que coupé net ; le nom complet reste au survol
+    assert name.text().startswith("Une") and name.text().endswith("…")
+    assert name.toolTip() == "Une piste au nom vraiment très long"

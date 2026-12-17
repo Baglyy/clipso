@@ -225,3 +225,15 @@ def test_keyframes_button_toggles_markers(qtbot):
     assert panel.timelineView.show_keyframes
     panel.keyframesButton.click()
     assert not panel.timelineView.show_keyframes
+
+
+def test_header_delete_is_forwarded_with_track_index(qtbot):
+    from view.editor.timeline.timeline_panel import TimelinePanel
+
+    panel = TimelinePanel()
+    qtbot.addWidget(panel)
+    tracks = [{"name": "Vidéo 2", "kind": "overlay", "clips": []}, {"name": "Audio 1", "kind": "audio", "clips": []}]
+    panel.set_tracks(tracks, 10)
+    with qtbot.waitSignal(panel.track_delete_requested) as deleted:
+        panel.headers[1].delete_requested.emit()
+    assert deleted.args == [1]
