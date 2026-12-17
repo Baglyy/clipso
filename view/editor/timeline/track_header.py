@@ -11,6 +11,7 @@ DELETE_SIZE = 22  # la corbeille et l'icône du type de piste occupent la même 
 
 class TrackHeader(QFrame):
     delete_requested = pyqtSignal()
+    clicked = pyqtSignal()
 
     def __init__(self, track: dict, height: int):
         """track["delete_problem"] : pourquoi la piste ne peut pas être supprimée, ou None si elle peut l'être."""
@@ -56,7 +57,20 @@ class TrackHeader(QFrame):
         self.lock_button.setChecked(track.get("locked", False))
         layout.addWidget(self.visibility_button)
         layout.addWidget(self.lock_button)
-        self.setToolTip("Clic droit pour plus d'actions")
+        self.setToolTip("Clic pour sélectionner la piste (Suppr pour la supprimer), clic droit pour plus d'actions")
+        self.set_selected(False)
+
+    def set_selected(self, selected: bool):
+        self.setProperty("selected", selected)
+        # force Qt à réappliquer le QSS, qui dépend de la propriété « selected »
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def mousePressEvent(self, event):
+        # les boutons (œil, cadenas, corbeille) gardent leurs propres clics
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
 
     def enterEvent(self, event):
         self._show_delete(self.delete_problem is None)

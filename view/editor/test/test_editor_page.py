@@ -255,7 +255,7 @@ def test_edit_menu_clip_actions(page, qtbot):
     with qtbot.waitSignal(page.cut_requested):
         actions["Couper le clip"].trigger()
     with qtbot.waitSignal(page.delete_requested):
-        actions["Supprimer le clip"].trigger()
+        actions["Supprimer"].trigger()
 
 
 def test_timeline_buttons_cut_and_delete(page, qtbot):

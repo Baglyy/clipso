@@ -250,3 +250,21 @@ def test_very_long_name_is_shortened(qtbot, video_track_data):
     # raccourci proprement plutôt que coupé net ; le nom complet reste au survol
     assert name.text().startswith("Une") and name.text().endswith("…")
     assert name.toolTip() == "Une piste au nom vraiment très long"
+
+
+def test_click_selects(qtbot, video_track_data):
+    header = TrackHeader(video_track_data, 50)
+    qtbot.addWidget(header)
+    assert header.property("selected") is False
+    with qtbot.waitSignal(header.clicked):
+        qtbot.mouseClick(header, Qt.MouseButton.LeftButton, pos=QPointF(60, 25).toPoint())
+    header.set_selected(True)
+    assert header.property("selected") is True
+
+
+def test_buttons_do_not_select(qtbot, video_track_data):
+    header = TrackHeader(video_track_data, 50)
+    qtbot.addWidget(header)
+    header.show()
+    with qtbot.assertNotEmitted(header.clicked):
+        qtbot.mouseClick(header.lock_button, Qt.MouseButton.LeftButton)

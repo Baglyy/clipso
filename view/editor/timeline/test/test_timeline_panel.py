@@ -253,3 +253,19 @@ def test_old_headers_disappear_right_away(qtbot):
     panel.set_tracks(tracks[:1], 10)
     # sans attendre cette suppression, aucun ancien en-tête ne doit rester affiché par-dessus les nouveaux
     assert not any(header.isVisibleTo(panel) for header in old)
+
+
+def test_track_selection(qtbot):
+    from view.editor.timeline.timeline_panel import TimelinePanel
+
+    panel = TimelinePanel()
+    qtbot.addWidget(panel)
+    tracks = [{"name": "Vidéo 2", "kind": "overlay", "clips": []}, {"name": "Audio 1", "kind": "audio", "clips": []}]
+    panel.set_tracks(tracks, 10)
+    with qtbot.waitSignal(panel.track_selected) as selected:
+        panel.headers[1].clicked.emit()
+    assert selected.args == [1]
+    panel.select_track(1)
+    assert [header.property("selected") for header in panel.headers] == [False, True]
+    panel.select_track(None)
+    assert [header.property("selected") for header in panel.headers] == [False, False]

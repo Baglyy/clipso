@@ -722,7 +722,13 @@ QToolButton#keyframesButton:checked {
 
 QFrame#trackHeader {
     background: #E0DDD6;
+    border: 2px solid transparent;
     border-radius: 10px;
+}
+
+QFrame#trackHeader[selected="true"] {
+    background: #E3EEE5;
+    border-color: #468A57;
 }
 
 QLabel#trackName {
